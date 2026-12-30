@@ -41,6 +41,18 @@ npm run sync
 
 This copies every event, Monday to Sunday, for this week and the next 8, along with any new posters. On Sundays it also includes the coming week, so it covers one extra week that day. It's safe to run again, and it only touches the catalog, never anyone's choices. In production, `.github/workflows/sync.yml` runs it daily.
 
+## Import from The Black Linkup
+
+The Black Linkup's calendar loads all of its events from one feed. This adds a month of the NYC ones to Notion, using the same `NOTION_TOKEN`, which needs permission to insert and update content:
+
+```bash
+npm run import:black-linkup -- --month 2027-01
+npm run import:black-linkup -- --month 2027-01 --write
+npm run sync
+```
+
+The first command only previews. It's safe to run again: names, times, links and posters follow the feed (except posters you uploaded), anything else you've edited in Notion stays, and events that disappear from the feed are reported, not removed. It isn't an official API, so the import stops if the format changes.
+
 ## Test
 
 ```bash
