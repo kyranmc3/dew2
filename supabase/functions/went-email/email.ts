@@ -31,10 +31,13 @@ export function when(date: string, e: Pick<EmailEvent, "start_time" | "end_time"
   return [weekday(date).slice(0, 3), `${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`, time].filter(Boolean).join(", ");
 }
 
-// An email that's a day or two late names the day instead.
-export function subject(due: Pick<Due, "event_date" | "days_ago" | "events">) {
-  if (due.days_ago !== 1) return `How was ${weekday(due.event_date)}?`;
-  return due.events.some((e) => e.start_time && e.start_time >= "17:00") ? "How was last night?" : "How was yesterday?";
+// A long name loses its subtitle, so the subject fits on a phone.
+const shortName = (name: string) => (name.length > 40 ? name.split(": ")[0] : name).replace(/[?!.\s]+$/, "");
+
+// Names the event, because Gmail groups emails that share a subject.
+export function subject({ event_date, events }: Pick<Due, "event_date" | "events">) {
+  if (events.length > 2) return `How were your ${events.length} events on ${weekday(event_date)}?`;
+  return `How ${events.length === 1 ? "was" : "were"} ${events.map((e) => shortName(e.name)).join(" and ")}?`;
 }
 
 export const answerUrl = (appUrl: string, eventId: string, answer: "yes" | "no") => `${appUrl}/went/${encodeURIComponent(eventId)}?answer=${answer}`;
@@ -60,7 +63,7 @@ const eventBlock = (due: Due, e: EmailEvent, appUrl: string) => `
 export function buildEmail(due: Due, appUrl: string) {
   const title = subject(due);
   const html = `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${title}</title></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light"><title>${esc(title)}</title></head>
 <body style="margin:0;padding:0;background:#F8F2E6;">
 <div style="display:none;max-height:0;overflow:hidden;">Did you go? One tap is enough.</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F8F2E6;"><tr><td align="center" style="padding:20px 12px;">
