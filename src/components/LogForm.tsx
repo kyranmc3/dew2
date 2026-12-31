@@ -6,15 +6,16 @@ import {
   AGAIN, asksBad, asksGood, BAD, COMPANY, GOOD, headline, NOTE_LENGTH, OTHER_LENGTH, RATINGS, REASONS, type Attendance, type Option,
 } from "@/lib/attendance/questions";
 import type { NextUp } from "@/lib/attendance/queue";
+import type { SaveStatus } from "./Attendance";
 
 type Props = {
   attendance: Attendance;
-  status: "saved" | "saving" | "failed";
+  status: SaveStatus;
   celebrate: boolean;
   nextUp: NextUp | null;
   onChange: (patch: Partial<Attendance>) => void;
   onClear: () => void;
-  onLeave: () => void;
+  onLeave?: () => void;
 };
 
 const Icon = ({ d }: { d: string }) => (

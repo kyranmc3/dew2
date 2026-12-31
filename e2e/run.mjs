@@ -147,12 +147,14 @@ const db = {
 };
 const eventId = async (name, date) => must(await admin.from("events").select("id").ilike("name", `${name}%`).eq("event_date", date).single()).id;
 
-async function setSession(session) {
+function sessionCookies(session) {
   const value = `base64-${Buffer.from(JSON.stringify(session)).toString("base64url")}`;
   const name = `sb-${projectRef}-auth-token`;
   const size = 3180;
-  const chunks = value.length <= size ? [[name, value]] : Array.from({ length: Math.ceil(value.length / size) }, (_, i) => [`${name}.${i}`, value.slice(i * size, (i + 1) * size)]);
-  for (const [n, v] of chunks) await send("Network.setCookie", { name: n, value: v, domain: "localhost", path: "/" });
+  return Object.fromEntries(value.length <= size ? [[name, value]] : Array.from({ length: Math.ceil(value.length / size) }, (_, i) => [`${name}.${i}`, value.slice(i * size, (i + 1) * size)]));
+}
+async function setSession(session) {
+  for (const [name, value] of Object.entries(sessionCookies(session))) await send("Network.setCookie", { name, value, domain: "localhost", path: "/" });
 }
 
 async function main() {
@@ -733,6 +735,60 @@ async function main() {
   await viewport(390, 844, true); await go("/automations"); await shot("automations-phone");
   check("links are easy to tap", await ev(`[...document.querySelectorAll('.flagged-links .link')].every(x=>x.getBoundingClientRect().height>=44)`));
   await viewport(1280, 1250);
+
+  // ---------- the page the email opens ----------
+  {
+    // Nothing here sends an email. It only follows the links one would hold.
+    const went = (id, answer) => `/went/${id}${answer ? `?answer=${answer}` : ""}`;
+    const forget = async (id) => must(await admin.from("attendance").delete().eq("user_id", account.user.id).eq("event_id", id));
+    const at = () => ev(`location.pathname+location.search`);
+    const cookies = Object.entries(sessionCookies(account.session)).map(([n, v]) => `${n}=${v}`).join("; ");
+    await forget(firstPast.id);
+    const scan = await fetch(BASE + went(firstPast.id, "yes"), { headers: { cookie: cookies } });
+    check("loading the link without a browser saves nothing", scan.status === 200 && (await scan.text()).includes(firstPast.name) && !(await logged(firstPast.id)), scan.status);
+    await go(went(firstPast.id)); t = await text();
+    check("without an answer it just asks", t.includes("Did you go?") && !t.includes("Woohoo") && !(await logged(firstPast.id)), t);
+    await go(went(firstPast.id, "yes")); await sleep(1000); t = await text();
+    check("I went is saved and shows the questions", t.includes("Woohoo!") && t.includes("How was it?") && (await logged(firstPast.id))?.went === true, t);
+    check("the answer leaves the address", (await at()) === went(firstPast.id), await at());
+    check("there's no modal and no Next", !(await modalOpen()) && (await ev(`document.getElementById('log-done')?.textContent`)) === "Done" && !(await ev(`[...document.querySelectorAll('button')].some(b=>b.textContent.trim()==='Next')`)));
+    await shot("went-page");
+    await click("Loved it"); await sleep(800);
+    check("a question saves there", !!(await logged(firstPast.id)).rating);
+    const kept = JSON.stringify(await logged(firstPast.id));
+    await go(went(firstPast.id, "no")); await sleep(1000);
+    check("an answered event opens as it was", (await has("Woohoo!")) && JSON.stringify(await logged(firstPast.id)) === kept && (await at()) === went(firstPast.id));
+    for (const [w, h] of [[390, 844], [320, 568]]) {
+      await viewport(w, h, true); await sleep(300);
+      check(`it fits a ${w} phone`, (await noSideways()) && (await ev(`[...document.querySelectorAll('.log-page button,.log-done')].every(b=>b.getBoundingClientRect().height>=44)`)));
+      await shot(`went-page-${w}`);
+    }
+    await viewport(1280, 1250);
+    await click("Done"); await sleep(1200); check("Done goes home", (await at()) === "/");
+    await forget(firstPast.id);
+    await go(went(firstPast.id, "no")); await sleep(1000);
+    check("Didn't make it is saved", (await logged(firstPast.id))?.went === false && (await has("What got in the way?")));
+    await click("Clear my answer"); await sleep(800);
+    await ev(`location.reload()`); await sleep(1800);
+    check("clearing sticks after a reload", !(await logged(firstPast.id)) && !(await has("What got in the way?")));
+    await go(went(PAST[2].id, "yes")); check("an event off the plan goes home", (await at()) === "/" && !(await logged(PAST[2].id)));
+    await go(went("no-such-event", "yes")); check("so does one that doesn't exist", (await at()) === "/");
+    await go(went(notBookedEvent.id, "yes")); check("and one that hasn't happened", (await at()) === "/" && !(await logged(notBookedEvent.id)));
+
+    await send("Network.clearBrowserCookies");
+    const returnCookie = async () => (await send("Network.getCookies", { urls: [BASE] })).cookies.find((c) => c.name === "dew-return");
+    await go(went(firstPast.id, "yes"));
+    check("signed out, it asks to sign in first", (await at()) === "/login" && (await has("Sign in and dew will save your answer.")) && !(await logged(firstPast.id)));
+    const back = await returnCookie();
+    check("and remembers the event", decodeURIComponent(back?.value ?? "") === went(firstPast.id, "yes") && back.httpOnly, JSON.stringify(back));
+    await send("Network.setCookie", { name: "dew-return", value: encodeURIComponent("//example.com/?answer=yes"), domain: "localhost", path: "/" });
+    await go("/login"); check("another website is never remembered", !(await has("dew will save your answer")));
+    await send("Network.clearBrowserCookies");
+    await go("/past-weeks"); check("other pages aren't remembered", (await at()) === "/login" && !(await returnCookie()));
+    await setSession(account.session);
+    await go(went(firstPast.id, "yes")); await sleep(1000);
+    check("signed in again, the answer is saved", (await logged(firstPast.id))?.went === true);
+  }
 
   // ---------- security and the real data ----------
   check("the owner's data is untouched", ownerBefore === (await ownerData()));

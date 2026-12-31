@@ -1,23 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import type { Attendance, Logs } from "@/lib/attendance/questions";
+import type { Attendance } from "@/lib/attendance/questions";
 import type { NextUp } from "@/lib/attendance/queue";
 import { shortDate, timeText } from "@/lib/weeks/format";
 import type { WeekEvent } from "@/lib/weeks/types";
+import { useAttendance } from "./Attendance";
+import GoButtons from "./GoButtons";
 import LogForm from "./LogForm";
 import { Poster } from "./parts";
 
 type Props = {
   first: WeekEvent;
-  logs: Logs;
-  saved: Logs;
-  failed: boolean;
   next: (id: string) => WeekEvent | null;
   nextUp: (event: WeekEvent) => NextUp | null;
-  onAnswer: (id: string, went: boolean) => void;
-  onChange: (id: string, patch: Partial<Attendance>) => void;
-  onClear: (id: string) => void;
   onClose: () => void;
 };
 
@@ -33,7 +29,8 @@ const Icon = ({ d }: { d: string }) => (
 
 // Two steps in a window that never changes size: "Did you go?", then the optional questions.
 // It's only rendered while open.
-export default function LogDialog({ first, logs, saved, failed, next, nextUp, onAnswer, onChange, onClear, onClose }: Props) {
+export default function LogDialog({ first, next, nextUp, onClose }: Props) {
+  const { logs, saveStatus, answer: saveAnswer, update, clear } = useAttendance();
   const ref = useRef<HTMLDialogElement>(null);
   const [pane, setPane] = useState<Pane>({ key: 0, event: first, step: logs[first.id] ? "form" : "ask" });
   const [leaving, setLeaving] = useState<Leaving | null>(null);
@@ -57,7 +54,7 @@ export default function LogDialog({ first, logs, saved, failed, next, nextUp, on
   const log = logs[event.id];
   const answer = (went: boolean) => {
     setJustWent(went && !log?.went);
-    onAnswer(event.id, went);
+    saveAnswer(event.id, went);
     slide(event, "form", true);
   };
 
@@ -82,14 +79,7 @@ export default function LogDialog({ first, logs, saved, failed, next, nextUp, on
           {e.place && <><br />{e.place}</>}
         </p>
       </div>
-      <div className="go" role="group" aria-label={`Did you go to ${e.name}?`}>
-        <button type="button" className={`btn${a?.went ? " on" : ""}`} aria-pressed={!!a?.went} onClick={() => answer(true)}>
-          {a?.went ? "✓ " : ""}I went
-        </button>
-        <button type="button" className={`btn${a && !a.went ? " on-neutral" : ""}`} aria-pressed={!!a && !a.went} onClick={() => answer(false)}>
-          {a && !a.went ? "✓ " : ""}Didn&apos;t make it
-        </button>
-      </div>
+      <GoButtons name={e.name} went={a?.went} onAnswer={answer} />
     </div>
   );
 
@@ -110,11 +100,11 @@ export default function LogDialog({ first, logs, saved, failed, next, nextUp, on
         <div className="log-body">
           <LogForm
             attendance={a}
-            status={failed ? "failed" : saved[e.id]?.went === a.went ? "saved" : "saving"}
+            status={saveStatus(e.id)}
             celebrate={current && justWent}
             nextUp={a.went ? null : nextUp(e)}
-            onChange={(patch) => { setJustWent(false); onChange(e.id, patch); }}
-            onClear={() => { setJustWent(false); slide(e, "ask", false); onClear(e.id); }}
+            onChange={(patch) => { setJustWent(false); update(e.id, patch); }}
+            onClear={() => { setJustWent(false); slide(e, "ask", false); clear(e.id); }}
             onLeave={close}
           />
         </div>

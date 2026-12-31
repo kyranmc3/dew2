@@ -14,19 +14,39 @@ type Props = {
   initial: Logs;
   queue: LogEvent[]; // everything Next goes through, in the order it's listed
   nextUp?: NextUp | null;
+  fromLink?: { id: string; went: boolean } | null; // the answer tapped in the email
   children: React.ReactNode;
 };
 
-const Context = createContext<{ logs: Logs; queue: LogEvent[]; open: (event: WeekEvent) => void } | null>(null);
-const useAttendance = () => useContext(Context)!;
+export type SaveStatus = "saved" | "saving" | "failed";
+type Value = {
+  logs: Logs;
+  queue: LogEvent[];
+  // The email's answer while it's on its way, then "saved". Null when there's nothing to add.
+  linked: boolean | "saved" | null;
+  open: (event: WeekEvent) => void;
+  saveStatus: (id: string) => SaveStatus;
+  answer: (id: string, went: boolean) => void;
+  update: (id: string, patch: Partial<Attendance>) => void;
+  clear: (id: string) => void;
+};
+const Context = createContext<Value | null>(null);
+export const useAttendance = () => useContext(Context)!;
+
+// Email links already used in this tab. Going back can bring back the page as it first
+// loaded, and that mustn't save the answer a second time.
+const usedLinks = new Set<string>();
 
 // Holds what's been logged for the page inside it, saves changes, and opens the modal.
-export default function AttendanceProvider({ initial, queue, nextUp = null, children }: Props) {
+export default function AttendanceProvider({ initial, queue, nextUp = null, fromLink = null, children }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [logs, setLogs] = useState(initial);
   const [saved, setSaved] = useState(initial);
   const [failed, setFailed] = useState(false);
   const [opened, setOpened] = useState<WeekEvent | null>(null);
+  const linkId = fromLink?.id;
+  const linkWent = fromLink?.went;
+  const [linked, setLinked] = useState<Value["linked"]>(fromLink && !initial[fromLink.id] ? fromLink.went : null);
 
   // The screen updates at once and the database catches up, one write at a time. Rapid
   // taps and typing collapse into the latest answers.
@@ -98,6 +118,34 @@ export default function AttendanceProvider({ initial, queue, nextUp = null, chil
     return () => document.removeEventListener("visibilitychange", refresh);
   }, [asks, supabase, unsaved]);
 
+  // Saves the answer tapped in the email, unless the event has been logged since. It asks the
+  // database first, because an old email mustn't replace a newer answer.
+  useEffect(() => {
+    if (!linkId || linkWent === undefined) return;
+    let retry: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    const save = async () => {
+      try {
+        const logged = usedLinks.has(linkId) || !!(await loadLogs(supabase))[linkId];
+        if (stopped) return;
+        const add = !logged && !latest.current[linkId];
+        if (add) change(linkId, () => answerWent(undefined, linkWent));
+        setLinked(add ? "saved" : null);
+        usedLinks.add(linkId);
+        // Reloading or sharing the address shouldn't answer again.
+        window.history.replaceState(null, "", window.location.pathname);
+      } catch (error) {
+        console.error(error);
+        if (!stopped) retry = setTimeout(save, 5000);
+      }
+    };
+    save();
+    return () => {
+      stopped = true;
+      clearTimeout(retry);
+    };
+  }, [change, linkId, linkWent, supabase]);
+
   useEffect(() => {
     const warn = (event: BeforeUnloadEvent) => {
       if (unsaved()) event.preventDefault();
@@ -106,7 +154,19 @@ export default function AttendanceProvider({ initial, queue, nextUp = null, chil
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsaved]);
 
-  const value = useMemo(() => ({ logs, queue, open: setOpened }), [logs, queue]);
+  const value = useMemo<Value>(
+    () => ({
+      logs,
+      queue,
+      linked,
+      open: setOpened,
+      saveStatus: (id) => (failed ? "failed" : saved[id] && saved[id].went === logs[id]?.went ? "saved" : "saving"),
+      answer: (id, went) => change(id, (a) => answerWent(a, went)),
+      update: (id, patch) => change(id, (a) => a && { ...a, ...patch }),
+      clear: (id) => change(id, () => undefined),
+    }),
+    [change, failed, linked, logs, queue, saved],
+  );
   const isThisWeek = (event: WeekEvent) => queue.some((q) => q.event.id === event.id && !q.past);
   return (
     <Context value={value}>
@@ -114,14 +174,8 @@ export default function AttendanceProvider({ initial, queue, nextUp = null, chil
       {opened && (
         <LogDialog
           first={opened}
-          logs={logs}
-          saved={saved}
-          failed={failed}
           next={(id) => nextToLog(queue, logs, id)}
           nextUp={(event) => (isThisWeek(event) ? nextUp : null)}
-          onAnswer={(id, went) => change(id, (a) => answerWent(a, went))}
-          onChange={(id, patch) => change(id, (a) => a && { ...a, ...patch })}
-          onClear={(id) => change(id, () => undefined)}
           onClose={() => {
             setOpened(null);
             // The button may have been replaced by the result, so the browser can't find its way back.
