@@ -72,6 +72,32 @@ Without `--write`, it only previews. `NOTION_TOKEN` needs permission to insert a
 
 `.github/workflows/sync.yml` runs the imports that are due and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table, and the Automations page shows each source's status, last run, last updates and next run. Only accounts in the `admins` table can open it. Add yours in the Supabase dashboard. When something needs attention, the job fails on purpose, which makes GitHub send an email. None of these sources offers an official API, so an import stops if the format changes.
 
+## The morning-after email
+
+At 10 AM New York time, dew emails you about yesterday's committed events and asks whether you went. The buttons open that event in dew, which saves the answer once you're signed in.
+
+| Piece | Where |
+| --- | --- |
+| Which events are due, and the schedule | The two `went_email` migrations in `supabase/migrations` |
+| What the email says, and sending it | `supabase/functions/went-email` |
+| The page it opens | `src/app/went/[eventId]` |
+
+To set it up in your own project:
+
+1. Apply the `went_emails` migration and deploy the function. It checks its own key, so turn off JWT verification.
+2. Create a sending-only API key in [Resend](https://resend.com) and add it in Supabase under Edge Functions > Secrets as `RESEND_API_KEY`. Without a domain of your own, Resend only delivers to the address on your Resend account. With one, set `EMAIL_FROM` too.
+3. Save your two addresses in the SQL editor:
+
+```sql
+select vault.create_secret('https://your-project-ref.supabase.co', 'project_url');
+select vault.create_secret('https://your-app.example.com', 'app_url');
+```
+
+4. Send yourself a test with `select public.send_went_emails('<event id>');`, using an event you've committed to. Tests aren't recorded.
+5. Apply the `went_email_schedule` migration to start it.
+
+If sending fails, it tries again the next morning, up to 3 days after the event.
+
 ## Test
 
 ```bash

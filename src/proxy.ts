@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { RETURN_COOKIE, returnPath } from "@/lib/attendance/link";
 import { isAllowedEmail } from "@/lib/allowlist";
 
 const PUBLIC_PATHS = ["/login", "/auth/callback"];
@@ -35,14 +36,18 @@ export async function proxy(request: NextRequest) {
     return redirect;
   };
 
-  const { pathname } = request.nextUrl;
+  const { pathname, search } = request.nextUrl;
 
   if (user && !isAllowedEmail(user.email)) {
     await supabase.auth.signOut();
     return redirectTo(new URL("/login?error=not-allowed", request.url));
   }
   if (!user && !PUBLIC_PATHS.includes(pathname)) {
-    return redirectTo(new URL("/login", request.url));
+    const redirect = redirectTo(new URL("/login", request.url));
+    // An email link picks up where it left off after signing in.
+    const back = returnPath(pathname + search);
+    if (back) redirect.cookies.set(RETURN_COOKIE, back, { httpOnly: true, sameSite: "lax", secure: request.nextUrl.protocol === "https:", path: "/", maxAge: 600 });
+    return redirect;
   }
   if (user && pathname === "/login") {
     return redirectTo(new URL("/", request.url));
