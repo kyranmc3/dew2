@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMenu } from "./useMenu";
 
-export default function AccountMenu() {
+export default function AccountMenu({ showAutomations }: { showAutomations: boolean }) {
   const { open, setOpen, wrapRef, buttonRef } = useMenu();
   return (
     <div className="more-wrap" ref={wrapRef}>
@@ -21,6 +21,11 @@ export default function AccountMenu() {
           <Link href="/past-weeks" className="menu-item" id="open-past-weeks">
             Past Weeks
           </Link>
+          {showAutomations && (
+            <Link href="/automations" className="menu-item" id="open-automations">
+              Automations
+            </Link>
+          )}
           <form action="/auth/signout" method="post">
             <button type="submit" id="log-out">
               Log out

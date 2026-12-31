@@ -557,6 +557,38 @@ async function main() {
   check("a started week keeps its passed days", (await shownDays()).startsWith("10,11") && (await shownDays()).endsWith("13") && (await inWeekRows()) === rowsBefore, await shownDays());
   await openDays(); await byId("use-default-days"); check("and goes back", (await customLabel()) === null && (await inWeekRows()) === rowsBefore);
 
+  // ---------- automations, for admins only ----------
+  // Asks the database directly, the way someone would to get around the page.
+  const ask = async (table, method = "GET", body) => {
+    const r = await fetch(`${URL_}/rest/v1/${table}`, { method, headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, Authorization: `Bearer ${account.session.access_token}`, "Content-Type": "application/json", Prefer: "return=representation" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { ok: r.ok, rows: r.ok ? await r.json() : [] };
+  };
+  const visible = async () => (await Promise.all(["admins", "import_runs", "source_events"].map(async (table) => (await ask(`${table}?limit=5`)).rows.length))).join();
+  await go("/"); await click("Account");
+  check("others don't see the Automations link", !(await has("Automations")) && (await has("Past Weeks")));
+  await go("/automations"); t = await text();
+  check("others get Not Found", t.includes("That page doesn't exist") && !t.includes("Recent runs") && !(await ev("document.title")).includes("Automations"), t);
+  check("others can't read the data directly", (await visible()) === "0,0,0", await visible());
+  check("nobody can make themselves an admin", !(await ask("admins", "POST", { user_id: account.user.id })).ok && must(await admin.from("admins").select("user_id").eq("user_id", account.user.id)).length === 0);
+  must(await admin.from("admins").insert({ user_id: account.user.id }));
+  await go("/"); await click("Account"); await click("Automations"); await sleep(1500); t = await text();
+  check("an admin sees every automation", (await ev("location.pathname")) === "/automations" && (await ev(`document.querySelectorAll('#automations > .automation').length`)) === 6 && /All 6 are working|[1-6] of 6 needs? a look/.test(t) && (t.match(/Next: /g) || []).length === 6, t.slice(0, 600));
+  check("an admin only sees their own admin entry", (await ask("admins")).rows.length === 1);
+  // No run has the id 0, so this can't change anything even if it's allowed.
+  const changes = await Promise.all([ask("import_runs?id=eq.0", "PATCH", { alerted: true }), ask("import_runs?id=eq.0", "DELETE"), ask("source_events?id=eq.0", "DELETE"), ask("admins?user_id=eq.00000000-0000-0000-0000-000000000000", "DELETE")]);
+  check("even an admin can't change any of it", changes.every((c) => !c.ok));
+  await shot("automations");
+  await ev(`document.querySelectorAll('.runs').forEach(d=>{d.open=true})`);
+  check("each automation shows up to 10 runs", await ev(`[...document.querySelectorAll('.runs ol')].every(l=>l.children.length>0&&l.children.length<=10)`));
+  await ev(`document.querySelectorAll('.run details').forEach(d=>{d.open=true})`);
+  check("a run lists what changed", await ev(`[...document.querySelectorAll('.run-changes')].some(c=>c.querySelectorAll('li').length>0&&c.getBoundingClientRect().height>0)`));
+  await shot("automations-open");
+  await viewport(320, 800, true); await sleep(300);
+  check("automations fit a small phone", await noSideways());
+  await viewport(390, 844, true); await go("/automations"); await shot("automations-phone");
+  check("rows are easy to tap", await ev(`[...document.querySelectorAll('.runs > summary, .flagged-links .link')].every(x=>x.getBoundingClientRect().height>=44)`));
+  await viewport(1280, 1250);
+
   // ---------- security and the real data ----------
   const ownerAfter = must(await admin.from("responses").select("event_id, answer, shortlist_rank").eq("user_id", account.source.id));
   const key = (rows) => JSON.stringify(rows.map((r) => [r.event_id, r.answer, r.shortlist_rank]).sort());

@@ -10,6 +10,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { appendFileSync } from "node:fs";
+import { SYNC } from "../src/lib/automations/schedule.ts";
 import { todayInNewYork } from "../src/lib/weeks/format.ts";
 import { fetchPages, requireEnv } from "./lib/notion-api.ts";
 import { removalProblem, toEventRow, weekDays, windowMondays, type PosterFile } from "./lib/notion-events.ts";
@@ -109,7 +110,6 @@ async function sync() {
   };
 }
 
-const SYNC = "Notion to dew";
 const today = todayInNewYork();
 const say = (line: string) => {
   console.log(line);

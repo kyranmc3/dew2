@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Run } from "../../src/lib/automations/schedule.ts";
 import type { Memory } from "./import-plan.ts";
-import { blockedForDays, blockedToday, isLowCount, saveMemory, shouldAlert, succeededToday, type Run } from "./run-history.ts";
+import { blockedForDays, blockedToday, isLowCount, saveMemory, shouldAlert, succeededToday } from "./run-history.ts";
 
 const today = "2027-01-12";
 const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 100, alerted: false, kind: null, target_month: null, attempt: null, details: {}, ...changes });
