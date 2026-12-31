@@ -33,8 +33,9 @@ export default async function WeekPage({ params }: PageProps<"/weeks/[start]">) 
   const events = visibleEvents(all, plan ?? []);
   const [initial, weekdays] = await Promise.all([loadWeekState(supabase, start, events.map((e) => e.id)), loadWeekdays(supabase)]);
   const today = todayInNewYork();
-  // A week with nothing on this user's days isn't ready for them.
-  if (!weekView(start, events, initial, weekdays, today).events.length) redirect("/");
+  // A week with nothing on this user's days isn't ready for them, unless they picked those
+  // days for this week. Then it opens so they can change them back.
+  if (!initial.customDays && !weekView(start, events, initial, weekdays, today).events.length) redirect("/");
 
   return <WeekView week={week} events={events} today={today} userId={user.id} initial={initial} weekdays={weekdays} />;
 }

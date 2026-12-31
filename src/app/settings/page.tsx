@@ -19,8 +19,9 @@ export default async function SettingsPage() {
 
   const today = todayInNewYork();
   const [sources, weekdays, weeks] = await Promise.all([loadSources(supabase), loadWeekdays(supabase), loadWeekSummaries(supabase, today)]);
-  // Settled weeks keep their days, so a change starts at the first week that isn't settled.
-  const open = weeks.filter(({ week, full }) => !isPast(week.start, today) && !isSettled(full));
+  // Settled weeks and weeks with custom days keep their days, so a change starts at the
+  // first week that has neither.
+  const open = weeks.filter(({ week, full }) => !isPast(week.start, today) && !isSettled(full) && !full.customDays);
   const appliesFrom = open.length ? weekLabel(open[0].week.start).replace("Week of", "the week of") : null;
   const current = open.find(({ week }) => week.days.some((d) => hasPassed(d, today)));
   const keepCurrentWeek = current

@@ -105,7 +105,7 @@ export async function loadWeekState(supabase: SupabaseClient, weekStart: string,
   const [responses, plan, week] = await Promise.all([
     supabase.from("responses").select("event_id, answer, shortlist_rank").in("event_id", eventIds),
     supabase.from("plan_entries").select("event_id, booking").in("event_id", eventIds),
-    supabase.from("week_states").select("is_saved, is_skipped, days").eq("week_start", weekStart).maybeSingle(),
+    supabase.from("week_states").select("is_saved, is_skipped, days, custom_days").eq("week_start", weekStart).maybeSingle(),
   ]);
   return buildState(new Set(eventIds), check<ResponseRow[]>(responses), check<PlanRow[]>(plan), check<WeekStateRow | null>(week));
 }
@@ -120,7 +120,7 @@ export async function loadWeekSummaries(supabase: SupabaseClient, today: string)
   const [responses, plan, states, weekdays] = await Promise.all([
     supabase.from("responses").select("event_id, answer, shortlist_rank"),
     supabase.from("plan_entries").select("event_id, booking"),
-    supabase.from("week_states").select("week_start, is_saved, is_skipped, days"),
+    supabase.from("week_states").select("week_start, is_saved, is_skipped, days, custom_days"),
     loadWeekdays(supabase),
   ]);
   const planRows = check<PlanRow[]>(plan);

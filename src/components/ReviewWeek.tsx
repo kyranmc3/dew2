@@ -1,15 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { checkedOn, dayLabel, priceText, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
+import { checkedOn, customDaysLabel, dayLabel, priceText, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
 import { answerEvent, canSave, commitEvent, countable, hasChoices, hasPassed, moveEvent } from "@/lib/weeks/state";
 import type { Answer, WeekEvent, WeekInfo, WeekState } from "@/lib/weeks/types";
+import DaysDialog from "./DaysDialog";
 import MoreMenu from "./MoreMenu";
 import { AvailabilityTag, ExternalLink, Poster, Tag } from "./parts";
 import ResetDialog from "./ResetDialog";
 import type { WeekActions } from "./WeekView";
 
-type Props = { week: WeekInfo; events: WeekEvent[]; state: WeekState; actions: WeekActions; today: string };
+type Props = { week: WeekInfo; events: WeekEvent[]; allEvents: WeekEvent[]; pickedDays: string[]; state: WeekState; actions: WeekActions; today: string };
 
 const ANSWERS: { value: Answer; label: string }[] = [
   { value: "no", label: "No" },
@@ -113,7 +114,7 @@ function ShortlistRow({ event: e, index, state, actions, passed }: { event: Week
   );
 }
 
-export default function ReviewWeek({ week, events, state, actions, today }: Props) {
+export default function ReviewWeek({ week, events, allEvents, pickedDays, state, actions, today }: Props) {
   const byId = new Map(events.map((e) => [e.id, e]));
   const answered = events.filter((e) => state.answers[e.id]).length;
   const committed = Object.keys(state.plan).length;
@@ -152,6 +153,9 @@ export default function ReviewWeek({ week, events, state, actions, today }: Prop
     };
   }, [sheetOpen]);
 
+  const [daysOpen, setDaysOpen] = useState(false);
+  const customLabel = state.customDays && customDaysLabel(state.customDays);
+
   const dialogRef = useRef<HTMLDialogElement>(null);
   const reset = () => {
     setSheetOpen(false);
@@ -173,6 +177,7 @@ export default function ReviewWeek({ week, events, state, actions, today }: Prop
                 {weekLabel(week.start).replace("Week of ", "")}
               </h1>
               <div className="small muted bar-dates" id="week-dates">{weekRange(week.start)}</div>
+              {customLabel && <div className="small muted bar-dates" id="custom-days">{customLabel}</div>}
             </div>
           </div>
           <div className="bar-right">
@@ -195,6 +200,10 @@ export default function ReviewWeek({ week, events, state, actions, today }: Prop
               Save<span className="hide-phone"> your plan</span>
             </button>
             <MoreMenu
+              onDays={() => {
+                setSheetOpen(false);
+                setDaysOpen(true);
+              }}
               onSkip={() => {
                 setSheetOpen(false);
                 actions.change((s) => ({ ...s, skipped: true }));
@@ -215,8 +224,29 @@ export default function ReviewWeek({ week, events, state, actions, today }: Prop
           <div className="phone-sum" aria-live="polite">
             {weekRange(week.start)}
             <br />
+            {customLabel && (
+              <>
+                {customLabel}
+                <br />
+              </>
+            )}
             {summary}
           </div>
+          {!events.length && (
+            <section className="skipped" id="no-events">
+              <h2 style={{ fontSize: 24 }}>Nothing is listed on these days</h2>
+              <div className="empty-btns">
+                <button type="button" className="btn" onClick={() => setDaysOpen(true)}>
+                  Change days
+                </button>
+                {state.customDays && (
+                  <button type="button" className="btn" onClick={() => actions.setDays(null)}>
+                    Use my default days
+                  </button>
+                )}
+              </div>
+            </section>
+          )}
           {week.days.map((date) => {
             const dayEvents = events.filter((e) => e.date === date);
             const saidNo = dayEvents.filter((e) => state.answers[e.id] === "no");
@@ -279,6 +309,9 @@ export default function ReviewWeek({ week, events, state, actions, today }: Prop
         </aside>
       </div>
 
+      {daysOpen && (
+        <DaysDialog week={week} allEvents={allEvents} pickedDays={pickedDays} state={state} today={today} onSave={actions.setDays} onClose={() => setDaysOpen(false)} />
+      )}
       <ResetDialog dialogRef={dialogRef} week={week} events={events} state={state} today={today} onReset={reset} />
     </>
   );

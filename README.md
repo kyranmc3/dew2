@@ -8,7 +8,7 @@ I built dew because good events kept selling out before I got around to choosing
 
 1. **Source:** events go into a Notion database, which stays the place they're reviewed.
 2. **Sync:** a daily job copies the next few weeks of events to Postgres and shrinks their posters. Weeks stay open, so new events keep arriving until something is booked.
-3. **Review:** answer No, Maybe or Yes on each event on your days, rank your yeses, and commit to at least one. You pick your days in Settings, and a week you've saved or skipped keeps the days it had.
+3. **Review:** answer No, Maybe or Yes on each event on your days, rank your yeses, and commit to at least one. You pick your days in Settings, and can change them for a single week. A week you've saved or skipped keeps the days it had.
 4. **Plan:** the saved week shows your plan and backups, tracks whether each commitment is booked or waitlisted, and can add any of it to Google Calendar.
 
 Every answer, rank and booking change is kept in an append-only log, which will feed a taste profile later.

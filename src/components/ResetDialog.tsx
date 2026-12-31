@@ -13,6 +13,7 @@ export default function ResetDialog({ dialogRef, week, events, state, today, onR
   const text = [
     `Your answers and plan${started ? " from today on" : ""} will be cleared${booked ? `, including ${booked} booked. This doesn't cancel any tickets.` : "."}`,
     started && "Earlier days stay as they are.",
+    state.customDays && "This week keeps its custom days.",
   ]
     .filter(Boolean)
     .join(" ");

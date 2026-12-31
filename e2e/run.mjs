@@ -133,7 +133,7 @@ const db = {
   responses: async () => must(await admin.from("responses").select("event_id, answer, shortlist_rank").eq("user_id", account.user.id)),
   plan: async () => must(await admin.from("plan_entries").select("event_id, booking").eq("user_id", account.user.id)),
   log: async () => must(await admin.from("response_log").select("kind, value").eq("user_id", account.user.id)),
-  week: async (start) => must(await admin.from("week_states").select("is_saved, is_skipped, days").eq("user_id", account.user.id).eq("week_start", start).maybeSingle()),
+  week: async (start) => must(await admin.from("week_states").select("is_saved, is_skipped, days, custom_days").eq("user_id", account.user.id).eq("week_start", start).maybeSingle()),
 };
 const eventId = async (name, date) => must(await admin.from("events").select("id").ilike("name", `${name}%`).eq("event_date", date).single()).id;
 
@@ -164,7 +164,10 @@ async function main() {
   check("home lists 7 weeks", ["Nov 2", "Nov 9", "Nov 16", "Nov 23", "Nov 30", "Dec 7", "Dec 14"].every((w) => t.includes(`Week of ${w}`)), t);
   const weekRows = must(await admin.from("weeks").select("start_date, is_ready").order("start_date"));
   const notReady = weekRows.filter((w) => !w.is_ready);
-  check("home statuses", (t.match(/Decided/g) || []).length === 3 && (t.match(/To review/g) || []).length === weekRows.length - notReady.length - 3 && (t.match(/Not ready/g) || []).length === notReady.length, t);
+  // A week with nothing on Tuesday to Thursday isn't ready either.
+  const eventDates = new Set(must(await admin.from("events").select("event_date").eq("is_active", true)).map((e) => e.event_date));
+  const emptyWeeks = weekRows.filter((w) => !w.is_ready || ![1, 2, 3].some((n) => eventDates.has(plusDays(w.start_date, n)))).length;
+  check("home statuses", (t.match(/Decided/g) || []).length === 3 && (t.match(/To review/g) || []).length === weekRows.length - emptyWeeks - 3 && (t.match(/Not ready/g) || []).length === emptyWeeks, t);
   check("date ranges", ["Mon Nov 2 - Sun Nov 8", "Mon Nov 30 - Sun Dec 6"].every((r) => t.includes(r)));
   const row = (start) => ev(`document.getElementById('week-${start}').innerText`);
   check("past weeks aren't listed", !t.includes("Past\n"));
@@ -394,7 +397,8 @@ async function main() {
   await click("Settings"); await sleep(1000); t = await text();
   const selectedDays = () => ev(`[...document.querySelectorAll('#settings-days button[aria-pressed=true]')].map(b=>b.getAttribute('aria-label')).join()`);
   check("days start as Tuesday to Thursday", (await selectedDays()) === "Tuesday,Wednesday,Thursday" && (await ev(`document.querySelectorAll('#settings-days li').length`)) === 7);
-  check("sources", (await ev(`[...document.querySelectorAll('#settings-sources li.on')].map(l=>l.textContent).join()`)) === "Baby's All Right,Lectures on Tap,Recess Grove,The Moth" && t.includes("Sources can't be changed yet."));
+  const sourceNames = [...new Set(must(await admin.from("events").select("source").eq("is_active", true)).map((e) => e.source).filter(Boolean))].sort().join();
+  check("sources", (await ev(`[...document.querySelectorAll('#settings-sources li.on')].map(l=>l.textContent).join()`)) === sourceNames && t.includes("Sources can't be changed yet."));
   check("no Save until something changes", !(await ev(`!!document.getElementById('save-days')`)));
   await shot("settings");
   await click("Wednesday"); await click("Thursday"); await click("Tuesday");
@@ -418,6 +422,73 @@ async function main() {
   check("reset releases the week's days", (await db.week("2026-11-16")).days === null);
   await go("/settings"); await click("Friday"); await click("Tuesday"); await click("Save"); await sleep(1500);
   await go("/weeks/2026-11-09"); check("changing back removes the banner", !(await has("Your preferences have changed")));
+
+  // ---------- custom days for one week ----------
+  const openDays = () => menu("Change days for this week");
+  const daysOpen = () => ev(`!!document.getElementById('week-days')?.open`);
+  const pickDay = async (name) => { await ev(`document.querySelector('#week-days button[aria-label^="${name},"]').click()`); await sleep(100); };
+  const pressed = () => ev(`[...document.querySelectorAll('#week-days button[aria-pressed=true]')].map(b=>b.getAttribute('aria-label').split(',')[0]).join()`);
+  const byId = async (id) => { await ev(`document.getElementById('${id}').click()`); await sleep(500); };
+  const shownDays = () => ev(`[...document.querySelectorAll('[id^="day-2026-"]')].map(d=>d.id.slice(-2)).join()`);
+  const customLabel = () => ev(`document.getElementById('custom-days')?.textContent ?? null`);
+  const inWeekRows = async () => JSON.stringify([(await db.responses()).map((r) => [r.event_id, r.answer, r.shortlist_rank]).sort(), (await db.plan()).map((r) => [r.event_id, r.booking]).sort()]);
+  await go(W);
+  check("an uncustomized week has no label", (await customLabel()) === null);
+  await click("Yes", "Ink"); await click("Yes", "When Art"); await click("Commit: Ink & Drink");
+  const answersBefore = await inWeekRows();
+  await openDays();
+  check("the panel starts from the default days", (await daysOpen()) && (await pressed()) === "Tuesday,Wednesday,Thursday" && !(await ev(`!!document.getElementById('use-default-days')`)));
+  check("the panel counts events", (await ev(`document.getElementById('week-days-total').textContent`)) === "5 events on these days");
+  await shot("days-panel");
+  await pickDay("Tuesday"); await pickDay("Thursday"); await pickDay("Wednesday");
+  check("the panel keeps at least one day", (await pressed()) === "Wednesday" && (await ev(`document.getElementById('week-days-total').textContent`)) === "Keep at least one day.");
+  await byId("week-days-cancel"); check("cancel changes nothing", !(await daysOpen()) && (await shownDays()) === "24,25,26");
+  check("focus returns to the menu button", await ev(`document.activeElement.id==='more'`));
+  await openDays(); await pickDay("Tuesday"); await pickDay("Thursday"); await pickDay("Friday"); await byId("week-days-save");
+  check("only the picked days show", (await shownDays()) === "25,27" && (await customLabel()) === "Wed and Fri only", `${await shownDays()} ${await customLabel()}`);
+  check("custom days are in the database", String((await db.week("2026-11-23")).custom_days) === "2026-11-25,2026-11-27" && (await db.week("2026-11-23")).days === null);
+  check("hidden answers are kept", (await inWeekRows()) === answersBefore && !(await has("Ink & Drink")));
+  await go(W); check("custom days survive reload", (await shownDays()) === "25,27"); await shot("custom-review");
+  await go("/weeks/2026-11-30"); check("another week isn't changed", (await customLabel()) === null && (await shownDays()) === "01,02,03", await shownDays());
+  await go("/"); check("home has no custom days label", !(await row("2026-11-23")).includes("only"));
+  await go("/settings"); check("the default days aren't changed", (await selectedDays()) === "Tuesday,Wednesday,Thursday");
+  await click("Friday"); await click("Save"); await sleep(1500);
+  await go(W); check("Settings doesn't change a customized week", (await shownDays()) === "25,27");
+  await openDays(); await byId("use-default-days");
+  check("default days include later changes to Settings", (await shownDays()) === "24,25,26,27" && (await customLabel()) === null && (await db.week("2026-11-23")).custom_days === null);
+  check("hidden answers come back", (await inWeekRows()) === answersBefore && (await has("Ink & Drink")));
+  await go("/settings"); await click("Friday"); await click("Save"); await sleep(1500);
+
+  // On a saved week, with its commitment on a day that's removed.
+  await go(W); await click("Save your plan"); await click("Change my answers"); await openDays();
+  await pickDay("Tuesday"); check("the panel says a commitment stays", (await ev(`document.getElementById('week-days-staying')?.textContent ?? ''`)).includes("on Tuesday will stay on your plan"));
+  await pickDay("Thursday"); await pickDay("Monday"); await byId("week-days-save");
+  await go(W); t = await text();
+  check("a saved week keeps its plan without a reset", t.includes("Your plan") && t.includes("Ink & Drink") && (await inWeekRows()) === answersBefore && (await db.week("2026-11-23")).is_saved, t.slice(0, 300));
+  check("the commitment's day stays", (await shownDays()) === "23,24,25" && (await customLabel()) === "Mon and Wed only", `${await shownDays()} ${await customLabel()}`);
+  check("a removed day only shows its commitment", (await ev(`document.querySelectorAll('#day-2026-11-24 .item').length`)) === 1 && !(await ev(`document.getElementById('day-2026-11-24').innerText.includes('To review')`)));
+  check("no preferences banner on a customized week", !(await ev(`!!document.getElementById('preferences-banner')`)));
+  await shot("custom-decided");
+  const mondayEvents = must(await admin.from("events").select("id").eq("event_date", "2026-11-23").eq("is_active", true)).length;
+  if (mondayEvents) check("events on an added day are up for review", await ev(`!!document.getElementById('review-banner')`));
+  await click("Change my answers"); await menu("Skip this week"); await click("Review this week");
+  check("skipping and un-skipping keeps custom days", (await customLabel()) === "Mon and Wed only");
+  await click("Change my answers"); await menu("Reset Choices");
+  check("reset says custom days stay", (await ev(`document.getElementById('reset-text').textContent`)).endsWith("This week keeps its custom days."));
+  await click("Reset"); await sleep(500);
+  check("reset keeps custom days", (await shownDays()) === "23,25" && (await db.week("2026-11-23")).is_saved === false && String((await db.week("2026-11-23")).custom_days) === "2026-11-23,2026-11-25", await shownDays());
+
+  // Thanksgiving has nothing listed, so this empties the week.
+  await openDays(); await pickDay("Thursday"); await pickDay("Monday"); await pickDay("Wednesday"); await byId("week-days-save");
+  check("an empty week offers a way back", (await has("Nothing is listed on these days")) && (await has("Use my default days")));
+  await shot("custom-empty");
+  await go("/"); check("an empty customized week opens from home", await ev(`document.getElementById('week-2026-11-23').tagName==='A'`)); await shot("home-custom-empty");
+  await go(W); check("an empty customized week still opens", (await ev(`location.pathname`)) === W);
+  await viewport(390, 844, true); await openDays(); check("the panel fits a phone", (await noSideways()) && (await ev(`document.getElementById('week-days').getBoundingClientRect().right<=390`))); await shot("phone-days-panel");
+  await viewport(320, 568, true); await sleep(200); check("the panel fits a small phone", await ev(`(()=>{const d=document.getElementById('week-days');return d.scrollWidth<=d.clientWidth&&d.getBoundingClientRect().right<=320&&Math.abs(document.getElementById('week-days-save').offsetTop-document.getElementById('week-days-cancel').offsetTop)<4})()`)); await shot("phone-320-days-panel");
+  await byId("week-days-cancel"); await viewport(1280, 1250);
+  await click("Use my default days"); await sleep(500); check("going back restores the week", (await shownDays()) === "24,25,26" && (await customLabel()) === null);
+
   if (notReady.length) { await go(`/weeks/${notReady[0].start_date}`); check("a week that isn't ready goes home", (await ev(`location.pathname`)) === "/"); }
   await go("/weeks/not-a-date"); check("a bad address shows not found", await has("doesn't exist"));
 
@@ -479,6 +550,12 @@ async function main() {
   check("reset on a started week only clears today on", t.startsWith("Your answers and plan from today on will be cleared") && t.endsWith("Earlier days stay as they are."), t);
   await click("Cancel");
   await shot("passed-review");
+  const rowsBefore = await inWeekRows();
+  await openDays();
+  check("passed days can't be switched", await ev(`document.querySelector('#week-days button[aria-label^="Tuesday,"]').disabled&&!document.querySelector('#week-days button[aria-label^="Friday,"]').disabled`));
+  await pickDay("Thursday"); await pickDay("Friday"); await byId("week-days-save");
+  check("a started week keeps its passed days", (await shownDays()).startsWith("10,11") && (await shownDays()).endsWith("13") && (await inWeekRows()) === rowsBefore, await shownDays());
+  await openDays(); await byId("use-default-days"); check("and goes back", (await customLabel()) === null && (await inWeekRows()) === rowsBefore);
 
   // ---------- security and the real data ----------
   const ownerAfter = must(await admin.from("responses").select("event_id, answer, shortlist_rank").eq("user_id", account.source.id));

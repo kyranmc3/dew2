@@ -48,7 +48,7 @@ p { margin: 0; }
 .more-wrap { position: relative; }
 .icon-btn.more { width: 46px; height: 46px; border: 1px solid var(--border); background: var(--pill); }
 .icon-btn.more:hover { border-color: var(--text); }
-.menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; width: 180px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(42,32,40,0.14); }
+.menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 6; width: 220px; padding: 6px; display: flex; flex-direction: column; gap: 2px; background: var(--card); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(42,32,40,0.14); }
 .menu button { min-height: 44px; padding: 0 10px; border: 0; border-radius: 6px; background: none; color: var(--text); font: 700 15px var(--body); text-align: left; cursor: pointer; }
 .menu button:hover, .menu-item:hover { background: var(--pill); }
 .menu-item { display: flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 6px; color: var(--text); font: 700 15px var(--body); text-decoration: none; }
@@ -144,6 +144,16 @@ summary { cursor: pointer; font-weight: 700; }
 .pills { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pills li { min-width: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--border); text-align: center; font-weight: 800; font-size: 14px; color: var(--muted); }
 .pills li.on { background: var(--going); border-color: var(--going); color: var(--ink); }
+.pills.with-counts { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.pills.with-counts li { min-width: 0; border-radius: 10px; }
+.pills.with-counts button { width: 100%; min-width: 0; padding: 6px 0; border-radius: 10px; }
+.pills button:disabled { opacity: .45; cursor: default; }
+.day-count { display: block; font-size: 12px; font-weight: 700; }
+.days-dialog { width: min(420px, calc(100vw - 32px)); }
+.days-dialog .dialog-btns { flex-wrap: wrap; align-items: center; }
+.days-dialog .dialog-btns .link { margin-right: auto; min-height: 44px; }
+@media (max-width: 370px) { .days-dialog .dialog-btns .link { flex-basis: 100%; } }
+.empty-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .signed-out { padding-top: 72px; align-items: center; text-align: center; gap: 12px; }
 dialog { padding: 0; width: min(380px, calc(100vw - 32px)); border: 0; border-radius: 12px; background: var(--card); color: var(--text); box-shadow: 0 12px 40px rgba(42,32,40,0.25); }
 dialog::backdrop { background: rgba(42,32,40,0.4); }

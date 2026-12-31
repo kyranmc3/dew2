@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { loadWeekState, saveChanges } from "@/lib/weeks/data";
-import { merge, settleDays, weekView } from "@/lib/weeks/days";
+import { merge, setCustomDays, settleDays, weekView } from "@/lib/weeks/days";
 import { diffStates, isDecided, isPast, noChanges, resetWeek } from "@/lib/weeks/state";
 import type { WeekEvent, WeekInfo, WeekState } from "@/lib/weeks/types";
 import DecidedWeek from "./DecidedWeek";
@@ -18,6 +18,7 @@ type Props = { week: WeekInfo; events: WeekEvent[]; today: string; userId: strin
 export type WeekActions = {
   change: (update: (s: WeekState) => WeekState) => void;
   reset: () => void;
+  setDays: (days: string[] | null) => void; // for this week only, or null for Settings
   leave: () => void;
   edit: () => void;
   reviewFrom: (eventId: string) => void;
@@ -89,6 +90,11 @@ export default function WeekView({ week, events, today, userId, initial, weekday
   // Reset also clears choices on hidden days, except days that have passed.
   const reset = useCallback(() => apply((before) => resetWeek(before, events, today)), [apply, events, today]);
 
+  const setDays = useCallback(
+    (days: string[] | null) => apply((before, shown) => setCustomDays(week.start, weekdays, before, today, shown.pickedDays, days)),
+    [apply, today, week.start, weekdays],
+  );
+
   useEffect(() => {
     if (!failed) return;
     const retry = setTimeout(flush, 5000);
@@ -127,6 +133,7 @@ export default function WeekView({ week, events, today, userId, initial, weekday
   const actions: WeekActions = {
     change,
     reset,
+    setDays,
     leave: async () => {
       await flush();
       router.push(readOnly ? "/past-weeks" : "/");
@@ -153,7 +160,7 @@ export default function WeekView({ week, events, today, userId, initial, weekday
       ) : readOnly || (isDecided(state) && !editing) ? (
         <DecidedWeek {...props} readOnly={readOnly} preferencesChanged={view.preferencesChanged} />
       ) : (
-        <ReviewWeek {...props} />
+        <ReviewWeek {...props} allEvents={events} pickedDays={view.pickedDays} />
       )}
       {failed && (
         <div className="fail" role="status">

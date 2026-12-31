@@ -73,22 +73,23 @@ export function isPast(monday: string, today: string) {
 // A day has passed once it's over in New York. Nothing on it can be changed.
 export const hasPassed = (date: string, today: string) => date < today;
 
-// Reset clears today onward. Choices on days that have passed stay as they were.
+// Reset clears today onward. Choices on days that have passed stay as they were, and so
+// do the days picked for this week.
 export function resetWeek(s: WeekState, events: { id: string; date: string }[], today: string): WeekState {
   const kept = new Set(events.filter((e) => hasPassed(e.date, today)).map((e) => e.id));
   const keep = <T,>(entries: Record<string, T>) => Object.fromEntries(Object.entries(entries).filter(([id]) => kept.has(id)));
-  return { answers: keep(s.answers), ranking: s.ranking.filter((id) => kept.has(id)), plan: keep(s.plan), saved: false, skipped: false, days: s.days };
+  return { answers: keep(s.answers), ranking: s.ranking.filter((id) => kept.has(id)), plan: keep(s.plan), saved: false, skipped: false, days: s.days, customDays: s.customDays };
 }
 
 export type WeekStatus = "past" | "skipped" | "locked" | "decided" | "review" | "notReady";
 
 // The first that applies wins.
-export function weekStatus(monday: string, today: string, hasEvents: boolean, s: WeekState): WeekStatus {
+export function weekStatus(monday: string, today: string, canOpen: boolean, s: WeekState): WeekStatus {
   if (isPast(monday, today)) return "past";
   if (s.skipped) return "skipped";
   if (isLocked(s)) return "locked";
   if (isDecided(s)) return "decided";
-  return hasEvents ? "review" : "notReady";
+  return canOpen ? "review" : "notReady";
 }
 
 // Events waiting for an answer. Only a Decided week prompts about these.
@@ -101,7 +102,7 @@ export const countable = <E extends { id: string; date: string }>(events: E[], s
 
 export type ResponseRow = { event_id: string; answer: Answer; shortlist_rank: number | null };
 export type PlanRow = { event_id: string; booking: Booking };
-export type WeekStateRow = { is_saved: boolean; is_skipped: boolean; days: string[] | null };
+export type WeekStateRow = { is_saved: boolean; is_skipped: boolean; days: string[] | null; custom_days: string[] | null };
 
 // Events no longer in the catalog are left out, so they can't reach the screen.
 export function buildState(eventIds: Set<string>, responses: ResponseRow[], plan: PlanRow[], week: WeekStateRow | null | undefined): WeekState {
@@ -116,6 +117,7 @@ export function buildState(eventIds: Set<string>, responses: ResponseRow[], plan
     saved: week?.is_saved ?? false,
     skipped: week?.is_skipped ?? false,
     days: week?.days ?? null,
+    customDays: week?.custom_days ?? null,
   };
 }
 
@@ -143,8 +145,8 @@ export function diffStates(before: WeekState, after: WeekState): StateChanges {
       .filter((id) => !before.plan[id] || before.plan[id].booking !== after.plan[id].booking)
       .map((id) => ({ event_id: id, booking: after.plan[id].booking })),
     week:
-      before.saved !== after.saved || before.skipped !== after.skipped || String(before.days) !== String(after.days)
-        ? { is_saved: after.saved, is_skipped: after.skipped, days: after.days }
+      before.saved !== after.saved || before.skipped !== after.skipped || String(before.days) !== String(after.days) || String(before.customDays) !== String(after.customDays)
+        ? { is_saved: after.saved, is_skipped: after.skipped, days: after.days, custom_days: after.customDays }
         : null,
   };
 }

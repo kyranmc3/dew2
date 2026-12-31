@@ -2,10 +2,12 @@
 
 import { useMenu } from "./useMenu";
 
-export default function MoreMenu({ onSkip, onReset }: { onSkip: () => void; onReset: () => void }) {
+export default function MoreMenu({ onDays, onSkip, onReset }: { onDays: () => void; onSkip: () => void; onReset: () => void }) {
   const { open, setOpen, wrapRef, buttonRef } = useMenu();
-  const choose = (action: () => void) => () => {
+  const choose = (action: () => void) => {
     setOpen(false);
+    // So a dialog opened from here returns focus to the menu's button.
+    buttonRef.current?.focus({ preventScroll: true });
     action();
   };
   return (
@@ -19,10 +21,13 @@ export default function MoreMenu({ onSkip, onReset }: { onSkip: () => void; onRe
       </button>
       {open && (
         <div className="menu" id="more-menu">
-          <button type="button" id="skip-week" onClick={choose(onSkip)}>
+          <button type="button" id="change-days" onClick={() => choose(onDays)}>
+            Change days for this week
+          </button>
+          <button type="button" id="skip-week" onClick={() => choose(onSkip)}>
             Skip this week
           </button>
-          <button type="button" id="reset-choices" onClick={choose(onReset)}>
+          <button type="button" id="reset-choices" onClick={() => choose(onReset)}>
             Reset Choices
           </button>
         </div>
