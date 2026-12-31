@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { backupTag, checkedOn, customDaysLabel, dayLabel, googleCalendarUrl, priceText, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
 import { hasPassed, isLocked, planIds, setBooking, toReview } from "@/lib/weeks/state";
 import type { WeekEvent, WeekInfo, WeekState } from "@/lib/weeks/types";
+import { PlanLog, PlanStatus } from "./Attendance";
 import { AvailabilityTag, BookingTag, ExternalLink, Poster, Tag } from "./parts";
 import ResetDialog from "./ResetDialog";
 import type { WeekActions } from "./WeekView";
@@ -66,16 +67,16 @@ export default function DecidedWeek({ week, events, state, readOnly, actions, to
             {plan.map((id) => {
               const e = byId.get(id)!;
               const booking = state.plan[id].booking;
-              // A passed day is greyed out and can't change, like a past week.
+              // Once the day is over, the booking is settled and dew asks whether you went.
               const fixed = readOnly || hasPassed(e.date, today);
               return (
-                <article className={`plan-card${!readOnly && fixed ? " passed" : ""}`} id={`plan-${e.id}`} key={e.id}>
+                <article className="plan-card" id={`plan-${e.id}`} key={e.id}>
                   <div className="plan-img">
                     <Poster event={e} alt={`${e.name} poster`} />
                   </div>
                   <div className="plan-body">
                     <div className="tags" style={{ marginTop: 0 }}>
-                      <BookingTag booking={booking} large />
+                      {fixed ? <PlanStatus event={e}><BookingTag booking={booking} large /></PlanStatus> : <BookingTag booking={booking} large />}
                       {e.removed && <Tag kind="sold" large>No longer listed</Tag>}
                       {!e.removed && !booking && !fixed && <AvailabilityTag avail={e.avail} />}
                     </div>
@@ -85,7 +86,8 @@ export default function DecidedWeek({ week, events, state, readOnly, actions, to
                     </div>
                     <div className="small muted">{e.place}</div>
                     {!fixed && !e.removed && e.checkedAt && <div className="checked">Checked {checkedOn(e.checkedAt)}</div>}
-                    {!readOnly && (
+                    {fixed && <PlanLog event={e} />}
+                    {!fixed && (
                       <div className="booked-ask">
                         <span style={{ fontWeight: 800 }}>Booked?</span>
                         <div className="booked-btns" role="group" aria-label={`Booked ${e.name}?`}>
@@ -96,7 +98,6 @@ export default function DecidedWeek({ week, events, state, readOnly, actions, to
                               className={`btn${booking === o.value ? ` ${o.on}` : ""}`}
                               aria-pressed={booking === o.value}
                               aria-label={`${o.name}: ${e.name}`}
-                              disabled={fixed}
                               onClick={() => actions.change((s) => setBooking(s, e.id, o.value))}
                             >
                               {o.label}

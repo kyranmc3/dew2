@@ -10,8 +10,9 @@ I built dew because good events kept selling out before I got around to choosing
 2. **Sync:** a daily job copies the next few weeks of events to Postgres and shrinks their posters. Weeks stay open, so new events keep arriving until something is booked.
 3. **Review:** answer No, Maybe or Yes on each event on your days, rank your yeses, and commit to at least one. You pick your days in Settings, and can change them for a single week. A week you've saved or skipped keeps the days it had.
 4. **Plan:** the saved week shows your plan and backups, tracks whether each commitment is booked or waitlisted, and can add any of it to Google Calendar.
+5. **Look back:** from the day after an event you committed to, dew asks if you went. One tap answers it, and a few optional questions capture how it was or what got in the way.
 
-Every answer, rank and booking change is kept in an append-only log, which will feed a taste profile later.
+Every answer, rank, booking and attendance change is kept in an append-only log, which will feed a taste profile later.
 
 ## Stack
 
