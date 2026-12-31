@@ -5,7 +5,7 @@ import type { Memory } from "./import-plan.ts";
 import { blockedForDays, blockedToday, isLowCount, saveMemory, shouldAlert, succeededToday, type Run } from "./run-history.ts";
 
 const today = "2027-01-12";
-const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 100, alerted: false, details: {}, ...changes });
+const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 100, alerted: false, kind: null, target_month: null, attempt: null, details: {}, ...changes });
 const low = { result: "needs_attention" as const, found: 40, details: { isLow: true } };
 
 test("a count under half of the last good run is low", () => {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CALENDAR, fullPoster, isWaitingRoom, pagesToOpen, plainText, readBabys, readCalendar, readShow } from "./babys.ts";
+import { CALENDAR, fullPoster, isWaitingRoom, pagesToOpen, readBabys, readCalendar, readShow } from "./babys.ts";
 import { newMemory, type Memory } from "./import-plan.ts";
+import { plainText } from "./web-pages.ts";
 
 const image = (edits: object) => `https://img.example.com/${Buffer.from(JSON.stringify({ bucket: "b", key: "k", edits })).toString("base64")}`;
 const card = (id: number, name: string, date: string) =>

@@ -43,11 +43,23 @@ This copies every event, Monday to Sunday, for this week and the next 8, along w
 
 ## Import events automatically
 
-Two sources update themselves every day: The Black Linkup, from the feed behind its calendar, and Baby's All Right, from its ticket pages. To run one by hand:
+Five sources update themselves:
+
+| Source | Read from | When |
+| --- | --- | --- |
+| The Black Linkup | The feed behind its calendar | Daily |
+| Baby's All Right | Its ticket pages | Daily |
+| Lectures on Tap | The Eventbrite pages its site links to | Weekly and monthly |
+| The Moth | Its New York listing | Weekly and monthly |
+| Recess Grove | The feed behind its calendar | Weekly and monthly |
+
+The last three post a month at a time. From the 18th, dew looks for next month once a day until it finds enough events, up to five times. A check every Monday keeps sold-out status and late additions current. The rules are in `scripts/lib/run-schedule.ts`.
+
+To run one by hand:
 
 ```bash
 npm run import -- black-linkup
-npm run import -- babys-all-right --write
+npm run import -- recess-grove --write
 npm run sync
 ```
 
@@ -55,9 +67,9 @@ Without `--write`, it only previews. `NOTION_TOKEN` needs permission to insert a
 
 - **Edits in Notion win.** dew remembers what each source last said, so it only copies a change when nobody has edited that detail by hand. Events deleted in Notion aren't added again.
 - **Nothing is deleted.** Events that a source drops, postpones or cancels are flagged in the run history.
-- **It's gentle.** Pages open one at a time, and if Baby's shows a waiting room, its show pages are left alone until the next day.
+- **It's gentle.** Pages open one at a time, sold-out talks aren't opened again, and if Baby's shows a waiting room, its show pages are left alone until the next day.
 
-`.github/workflows/sync.yml` runs both imports and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table. When something needs attention, the job fails on purpose, which makes GitHub send an email. Neither source offers an official API, so an import stops if the format changes.
+`.github/workflows/sync.yml` runs the imports that are due and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table. When something needs attention, the job fails on purpose, which makes GitHub send an email. None of these sources offers an official API, so an import stops if the format changes.
 
 ## Test
 

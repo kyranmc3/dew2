@@ -107,6 +107,7 @@ export function toListing(event: FeedEvent): Listing {
     venue,
     neighborhood: neighborhoodFor(venue),
     type: typeFor(event.title),
+    format: null,
     featuring: null,
     price: null,
     availability: null,
