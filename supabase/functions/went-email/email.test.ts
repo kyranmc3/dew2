@@ -24,7 +24,7 @@ test("each button carries its own event and answer, and works after sign-in", ()
   const { html, text } = buildEmail(due([event(), event({ id: "b-2", name: "Music" })]), "https://dew.test");
   for (const id of ["a-1", "b-2"]) for (const answer of ["yes", "no"] as const) {
     const url = answerUrl("https://dew.test", id, answer);
-    assert.equal(html.split(`href="${url}"`).length, 2);
+    assert.equal(html.split(`<a ses:no-track href="${url}"`).length, 2);
     assert.ok(text.includes(url));
     const { pathname, search, searchParams } = new URL(url);
     assert.equal(returnPath(pathname + search), pathname + search);
