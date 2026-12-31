@@ -9,6 +9,11 @@ on:
     - cron: "17 9 * * *" # 4:17 AM in New York, or 5:17 in summer
     - cron: "17 15 * * *" # 10:17 AM, or 11:17 in summer
   workflow_dispatch:
+    inputs:
+      test_alert:
+        description: Only fail on purpose, to check that the alert email arrives
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,7 +30,15 @@ env:
   IF_NEEDED: ${{ github.event_name == 'schedule' && '--if-needed' || '' }}
 
 jobs:
+  test-alert:
+    if: ${{ inputs.test_alert }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: echo "This is a test alert. Nothing is wrong." && exit 1
+
   update:
+    if: ${{ !inputs.test_alert }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
