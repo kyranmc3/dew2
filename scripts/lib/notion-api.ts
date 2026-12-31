@@ -29,6 +29,17 @@ export async function notion(method: "GET" | "POST" | "PATCH", path: string, bod
   }
 }
 
+// Null if the page was deleted.
+export async function getPage(id: string): Promise<NotionPage | null> {
+  try {
+    const page = await notion("GET", `pages/${id}`);
+    return page.in_trash || page.archived ? null : page;
+  } catch (error) {
+    if ((error as Error).message.startsWith("Notion returned 404")) return null;
+    throw error;
+  }
+}
+
 export async function fetchPages(first: string, last: string): Promise<NotionPage[]> {
   const pages: NotionPage[] = [];
   let cursor: string | undefined;

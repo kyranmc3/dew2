@@ -6,7 +6,7 @@ I built dew because good events kept selling out before I got around to choosing
 
 ## How it works
 
-1. **Source:** events go into a Notion database, which stays the place they're reviewed.
+1. **Source:** events go into a Notion database, some by hand and some from daily imports. It stays the place they're edited.
 2. **Sync:** a daily job copies the next few weeks of events to Postgres and shrinks their posters. Weeks stay open, so new events keep arriving until something is booked.
 3. **Review:** answer No, Maybe or Yes on each event on your days, rank your yeses, and commit to at least one. You pick your days in Settings, and can change them for a single week. A week you've saved or skipped keeps the days it had.
 4. **Plan:** the saved week shows your plan and backups, tracks whether each commitment is booked or waitlisted, and can add any of it to Google Calendar.
@@ -39,19 +39,25 @@ Add `SUPABASE_SECRET_KEY` and `NOTION_TOKEN` to `.env.local`, then:
 npm run sync
 ```
 
-This copies every event, Monday to Sunday, for this week and the next 8, along with any new posters. On Sundays it also includes the coming week, so it covers one extra week that day. It's safe to run again, and it only touches the catalog, never anyone's choices. In production, `.github/workflows/sync.yml` runs it daily.
+This copies every event, Monday to Sunday, for this week and the next 8, along with any new posters. On Sundays it also includes the coming week, so it covers one extra week that day. It's safe to run again, and it only touches the catalog, never anyone's choices. In production, a daily job runs it after the imports below.
 
-## Import from The Black Linkup
+## Import events automatically
 
-The Black Linkup's calendar loads all of its events from one feed. This adds a month of the NYC ones to Notion, using the same `NOTION_TOKEN`, which needs permission to insert and update content:
+Two sources update themselves every day: The Black Linkup, from the feed behind its calendar, and Baby's All Right, from its ticket pages. To run one by hand:
 
 ```bash
-npm run import:black-linkup -- --month 2027-01
-npm run import:black-linkup -- --month 2027-01 --write
+npm run import -- black-linkup
+npm run import -- babys-all-right --write
 npm run sync
 ```
 
-The first command only previews. It's safe to run again: names, times, links and posters follow the feed (except posters you uploaded), anything else you've edited in Notion stays, and events that disappear from the feed are reported, not removed. It isn't an official API, so the import stops if the format changes.
+Without `--write`, it only previews. `NOTION_TOKEN` needs permission to insert and update content.
+
+- **Edits in Notion win.** dew remembers what each source last said, so it only copies a change when nobody has edited that detail by hand. Events deleted in Notion aren't added again.
+- **Nothing is deleted.** Events that a source drops, postpones or cancels are flagged in the run history.
+- **It's gentle.** Pages open one at a time, and if Baby's shows a waiting room, its show pages are left alone until the next day.
+
+`.github/workflows/sync.yml` runs both imports and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table. When something needs attention, the job fails on purpose, which makes GitHub send an email. Neither source offers an official API, so an import stops if the format changes.
 
 ## Test
 
