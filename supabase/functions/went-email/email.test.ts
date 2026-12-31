@@ -7,11 +7,14 @@ import { answerUrl, buildEmail, subject, when, type Due, type EmailEvent } from 
 const event = (extra: Partial<EmailEvent> = {}): EmailEvent => ({ id: "a-1", name: "Art", start_time: "18:00:00", end_time: "21:00:00", place: "Gallery, Clinton Hill", poster: "https://x.test/p.jpg", ...extra });
 const due = (events: EmailEvent[], days_ago = 1): Due => ({ user_id: "u", email: "you@example.com", event_date: "2027-01-07", days_ago, events });
 
-test("the subject depends on when the event started", () => {
-  const at = (start_time: string | null) => subject(due([event({ start_time })]));
-  assert.deepEqual([at("17:00:00"), at("16:59:00"), at("00:30:00"), at(null)], ["How was last night?", "How was yesterday?", "How was yesterday?", "How was yesterday?"]);
-  assert.equal(subject(due([event({ start_time: "11:00:00" }), event()])), "How was last night?");
-  assert.equal(subject(due([event()], 2)), "How was Thursday?");
+test("the subject names the event", () => {
+  const of = (...names: string[]) => subject(due(names.map((name) => event({ name }))));
+  assert.equal(of("Keep Warm"), "How was Keep Warm?");
+  assert.equal(of("My Kid Could Paint That: Chao Williams' Debut Solo Art Exhibition"), "How was My Kid Could Paint That?");
+  assert.equal(of("Trivia: The Sequel"), "How was Trivia: The Sequel?");
+  assert.equal(of("Who Gets to Decide?"), "How was Who Gets to Decide?");
+  assert.equal(of("Poetry", "Qendresa"), "How were Poetry and Qendresa?");
+  assert.equal(of("A", "B", "C"), "How were your 3 events on Thursday?");
 });
 
 test("dates and times read the way they do in the app", () => {
