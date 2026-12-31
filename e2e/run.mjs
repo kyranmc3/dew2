@@ -567,26 +567,33 @@ async function main() {
   await go("/"); await click("Account");
   check("others don't see the Automations link", !(await has("Automations")) && (await has("Past Weeks")));
   await go("/automations"); t = await text();
-  check("others get Not Found", t.includes("That page doesn't exist") && !t.includes("Recent runs") && !(await ev("document.title")).includes("Automations"), t);
+  check("others get Not Found", t.includes("That page doesn't exist") && !t.includes("Next Run") && !(await ev("document.title")).includes("Automations"), t);
   check("others can't read the data directly", (await visible()) === "0,0,0", await visible());
   check("nobody can make themselves an admin", !(await ask("admins", "POST", { user_id: account.user.id })).ok && must(await admin.from("admins").select("user_id").eq("user_id", account.user.id)).length === 0);
   must(await admin.from("admins").insert({ user_id: account.user.id }));
   await go("/"); await click("Account"); await click("Automations"); await sleep(1500); t = await text();
-  check("an admin sees every automation", (await ev("location.pathname")) === "/automations" && (await ev(`document.querySelectorAll('#automations > .automation').length`)) === 6 && /All 6 are working|[1-6] of 6 needs? a look/.test(t) && (t.match(/Next: /g) || []).length === 6, t.slice(0, 600));
+  const cells = (n) => ev(`[...document.querySelectorAll('.automations tbody tr')].map(r=>r.children[${n}].innerText)`);
+  check("an admin sees every automation", (await ev("location.pathname")) === "/automations" && (await cells(0)).join() === "Black Link Up,Baby's All Right,Lectures on Tap,The Moth,Recess Grove,Notion to dew", t.slice(0, 600));
+  check("each one has a status", (await cells(1)).every((s) => ["Success", "Failed", "Sync in Progress", "Warning", "Missed"].includes(s)), await cells(1));
+  check("each one has a last run, result, last updates and next run", (await cells(2)).every((s) => /at \d+:\d+ [AP]M$/.test(s)) && (await cells(3)).every(Boolean) && (await cells(4)).every((s) => /^None yet$|^\d+ events? .+\n.+ at \d/.test(s)) && (await cells(5)).every((s) => /^(Daily|Weekly|Monthly) Sync\n.+ at \d/.test(s)), t.slice(0, 900));
+  check("the summary line and recent runs are gone", !/are working|need a look|needs a look|Recent runs/.test(t));
+  check("events to check come first, if there are any", await ev(`(()=>{const c=document.getElementById('events-to-check');return !c||!!(c.compareDocumentPosition(document.getElementById('automations'))&4)&&c.querySelectorAll('li').length>0})()`));
   check("an admin only sees their own admin entry", (await ask("admins")).rows.length === 1);
   // No run has the id 0, so this can't change anything even if it's allowed.
   const changes = await Promise.all([ask("import_runs?id=eq.0", "PATCH", { alerted: true }), ask("import_runs?id=eq.0", "DELETE"), ask("source_events?id=eq.0", "DELETE"), ask("admins?user_id=eq.00000000-0000-0000-0000-000000000000", "DELETE")]);
   check("even an admin can't change any of it", changes.every((c) => !c.ok));
   await shot("automations");
-  await ev(`document.querySelectorAll('.runs').forEach(d=>{d.open=true})`);
-  check("each automation shows up to 10 runs", await ev(`[...document.querySelectorAll('.runs ol')].every(l=>l.children.length>0&&l.children.length<=10)`));
-  await ev(`document.querySelectorAll('.run details').forEach(d=>{d.open=true})`);
-  check("a run lists what changed", await ev(`[...document.querySelectorAll('.run-changes')].some(c=>c.querySelectorAll('li').length>0&&c.getBoundingClientRect().height>0)`));
-  await shot("automations-open");
+  const lefts = () => ev(`[...document.querySelector('.automations tbody tr').children].slice(0,3).map(c=>Math.round(c.getBoundingClientRect().left))`);
+  await viewport(800, 900); await sleep(300);
+  const [source, status, lastRun] = await lefts();
+  await ev(`document.querySelector('.scroll').scrollLeft=200`); await sleep(300);
+  const moved = await lefts();
+  check("source and status stay put when the table scrolls", moved[0] === source && moved[1] === status && moved[2] < lastRun && (await ev(`document.querySelector('.scroll').classList.contains('is-scrolled')`)), [source, status, lastRun, moved]);
+  check("only the table scrolls sideways", await noSideways()); await shot("automations-scrolled");
   await viewport(320, 800, true); await sleep(300);
-  check("automations fit a small phone", await noSideways());
+  check("automations fit a small phone", (await noSideways()) && (await ev(`(()=>{const s=document.querySelector('.scroll');return s.scrollWidth<=s.clientWidth})()`)));
   await viewport(390, 844, true); await go("/automations"); await shot("automations-phone");
-  check("rows are easy to tap", await ev(`[...document.querySelectorAll('.runs > summary, .flagged-links .link')].every(x=>x.getBoundingClientRect().height>=44)`));
+  check("links are easy to tap", await ev(`[...document.querySelectorAll('.flagged-links .link')].every(x=>x.getBoundingClientRect().height>=44)`));
   await viewport(1280, 1250);
 
   // ---------- security and the real data ----------

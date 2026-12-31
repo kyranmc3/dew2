@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { AUTOMATIONS } from "./schedule.ts";
-import type { FullRun } from "./status.ts";
+import type { Automation, FullRun } from "./status.ts";
 
 const check = <T,>(result: { data: T | null; error: { message: string } | null }): T => {
   if (result.error) throw new Error(result.error.message);
@@ -13,12 +13,21 @@ export async function isAdmin(supabase: SupabaseClient): Promise<boolean> {
 
 // As many runs as the daily job reads, so both work out the same next run.
 const RUNS = 30;
-export async function loadHistories(supabase: SupabaseClient): Promise<{ source: string; history: FullRun[] }[]> {
+
+export async function loadAutomations(supabase: SupabaseClient): Promise<Automation[]> {
   return Promise.all(
-    AUTOMATIONS.map(async (source) => ({
-      source,
-      history: check(await supabase.from("import_runs").select("*").eq("source", source).order("started_at", { ascending: false }).limit(RUNS)) as FullRun[],
-    })),
+    AUTOMATIONS.map(async (source) => {
+      const runs = () => supabase.from("import_runs").select("*").eq("source", source);
+      const newest = { ascending: false };
+      // The last update and last success can be older than the runs above, so each is looked up.
+      // A monthly attempt that found too little isn't a success, which matches runStatus.
+      const [history, updates, successes] = await Promise.all([
+        runs().order("started_at", newest).limit(RUNS),
+        runs().or("added.gt.0,updated.gt.0,details->removed->>0.not.is.null").order("started_at", newest).limit(1),
+        runs().eq("result", "succeeded").or("kind.is.null,kind.neq.monthly,details->>isEnough.is.null,details->>isEnough.neq.false").order("started_at", newest).limit(1),
+      ]);
+      return { source, history: check(history) as FullRun[], lastUpdate: (check(updates) as FullRun[])[0] ?? null, lastSuccess: (check(successes) as FullRun[])[0] ?? null };
+    }),
   );
 }
 
