@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { blockedForDays, blockedToday, isLowCount, shouldAlert, succeededToday, type Run } from "./run-history.ts";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Memory } from "./import-plan.ts";
+import { blockedForDays, blockedToday, isLowCount, saveMemory, shouldAlert, succeededToday, type Run } from "./run-history.ts";
 
 const today = "2027-01-12";
 const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 100, alerted: false, details: {}, ...changes });
@@ -47,4 +49,18 @@ test("blocked pages count by day", () => {
   assert.equal(blockedForDays([blocked("2027-01-11"), run("2027-01-10")], today), false);
   assert.equal(succeededToday([run("2027-01-11")], today), false);
   assert.equal(succeededToday([run(today)], today), true);
+});
+
+test("events saved together all have the same columns", async () => {
+  const batches: Record<string, unknown>[][] = [];
+  const updates: Record<string, unknown>[] = [];
+  const table = {
+    upsert: async (rows: Record<string, unknown>[]) => (batches.push(rows), { error: null }),
+    update: (row: Record<string, unknown>) => (updates.push(row), { eq: async () => ({ error: null }) }),
+  };
+  const m: Memory = { source_key: "1", notion_page_id: "p", event_date: "2027-01-20", last_seen: {}, missed_runs: 0, flag: null, page_checked_on: null };
+  await saveMemory({ from: () => table } as unknown as SupabaseClient, "x", [m, { ...m, source_key: "2", missed_runs: 1 }, { ...m, id: 3, missed_runs: 1 }, { ...m, id: 4 }]);
+  assert.equal(new Set(batches[0].map((row) => Object.keys(row).join())).size, 1);
+  // An event that's missing from its source keeps the time it was last seen.
+  assert.deepEqual(updates.map((row) => "last_seen_at" in row), [false, true]);
 });
