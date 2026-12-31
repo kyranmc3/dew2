@@ -39,31 +39,41 @@ const PAST = [
   { start: "2026-09-28", id: "e2e-past-skipped", name: "E2E Past Skipped" },
   { start: "2026-09-21", id: "e2e-past-partial", name: "E2E Past Partial" },
   { start: "2026-09-14", id: "e2e-past-untouched", name: "E2E Past Untouched" },
+  { start: "2026-09-07", id: "e2e-past-older", name: "E2E Past Older" },
 ];
+const SECOND = "e2e-past-second"; // a second commitment in the first past week
+const OTHER_EMAIL = "dew2-e2e-other@example.com"; // someone else, whose answers must stay private
 const plusDays = (iso, n) => new Date(new Date(`${iso}T00:00:00Z`).getTime() + n * 86400000).toISOString().slice(0, 10);
 
 async function removeTestAccount() {
   const { data } = await admin.auth.admin.listUsers();
-  const user = data?.users.find((u) => u.email === EMAIL);
-  if (user) {
+  for (const user of data?.users.filter((u) => [EMAIL, OTHER_EMAIL].includes(u.email)) ?? []) {
     await admin.auth.admin.deleteUser(user.id);
     await admin.from("response_log").delete().eq("user_id", user.id);
   }
-  await admin.from("events").delete().in("id", [REMOVED, HIDDEN, ...PAST.map((p) => p.id)]);
+  await admin.from("events").delete().in("id", [REMOVED, HIDDEN, SECOND, ...PAST.map((p) => p.id)]);
   await admin.from("weeks").delete().in("start_date", PAST.map((p) => p.start));
 }
 
 async function addPastWeeks(userId) {
   must(await admin.from("weeks").insert(PAST.map((p) => ({ start_date: p.start, days: [1, 2, 3].map((n) => plusDays(p.start, n)), is_ready: true }))));
   must(await admin.from("events").insert(PAST.map((p) => ({ id: p.id, name: p.name, event_date: plusDays(p.start, 1), start_time: "19:00", price: 10 }))));
+  must(await admin.from("events").insert({ id: SECOND, name: "E2E Past Second", event_date: plusDays(PAST[0].start, 2), start_time: "20:00", end_time: "22:00" }));
   must(await admin.from("responses").insert([
+    { user_id: userId, event_id: SECOND, answer: "yes", shortlist_rank: 2 },
+    { user_id: userId, event_id: PAST[4].id, answer: "yes", shortlist_rank: 1 },
     { user_id: userId, event_id: PAST[0].id, answer: "yes", shortlist_rank: 1 },
     { user_id: userId, event_id: PAST[1].id, answer: "maybe", shortlist_rank: null },
     { user_id: userId, event_id: PAST[2].id, answer: "maybe", shortlist_rank: null },
   ]));
-  must(await admin.from("plan_entries").insert({ user_id: userId, event_id: PAST[0].id, booking: "booked" }));
+  must(await admin.from("plan_entries").insert([
+    { user_id: userId, event_id: PAST[0].id, booking: "booked" },
+    { user_id: userId, event_id: SECOND, booking: null },
+    { user_id: userId, event_id: PAST[4].id, booking: "waitlist" },
+  ]));
   must(await admin.from("week_states").insert([
     { user_id: userId, week_start: PAST[0].start, is_saved: true, is_skipped: false, days: [1, 2, 3].map((n) => plusDays(PAST[0].start, n)) },
+    { user_id: userId, week_start: PAST[4].start, is_saved: true, is_skipped: false, days: [1, 2, 3].map((n) => plusDays(PAST[4].start, n)) },
     { user_id: userId, week_start: PAST[1].start, is_saved: false, is_skipped: true, days: [1, 2, 3].map((n) => plusDays(PAST[1].start, n)) },
   ]));
 }
@@ -150,7 +160,8 @@ async function main() {
   const { notBooked, both, booked } = account.fixture;
   const notBookedEvent = notBooked.committed[0][0];
   const bothFirst = both.committed[0][0];
-  const ownerBefore = must(await admin.from("responses").select("event_id, answer, shortlist_rank").eq("user_id", account.source.id));
+  const ownerData = async () => JSON.stringify(await Promise.all(["responses", "plan_entries", "week_states", "attendance", "response_log"].map(async (table) => must(await admin.from(table).select("*").eq("user_id", account.source.id)).map((r) => JSON.stringify(r)).sort())));
+  const ownerBefore = await ownerData();
 
   let t0; for (let i = 0; i < 40 && !t0; i++) { await sleep(500); try { t0 = (await (await fetch("http://localhost:9340/json")).json()).find((t) => t.type === "page"); } catch {} }
   ws = new WebSocket(t0.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r));
@@ -253,18 +264,136 @@ async function main() {
   await addPastWeeks(account.user.id);
   await go("/past-weeks"); t = await text();
   const pastOrder = await ev(`[...document.querySelectorAll('#past-weeks .row')].map(r=>r.id).join()`);
-  check("past weeks are most recent first, without untouched ones", pastOrder === "week-2026-10-05,week-2026-09-28,week-2026-09-21", pastOrder);
-  check("past rows show their state", t.includes("E2E Past Decided") && t.includes("Booked") && t.includes("Skipped") && t.includes("No plan") && t.includes("1 of 1 answered"), t);
+  check("past weeks are most recent first, without untouched ones", pastOrder === "week-2026-10-05,week-2026-09-28,week-2026-09-21,week-2026-09-07", pastOrder);
+  check("past rows show their state", t.includes("E2E Past Decided") && t.includes("Did you go?") && !t.includes("Booked") && t.includes("Skipped") && t.includes("No plan") && t.includes("1 of 1 answered"), t);
   await shot("past-weeks");
   await go("/"); check("home leaves past weeks out", !(await has("Week of Oct 5")));
   await click("Account"); check("menu order", (await ev(`[...document.querySelectorAll('#account-menu a,#account-menu button')].map(x=>x.textContent.trim()).join()`)) === "Settings,Past Weeks,Log out");
   await click("Past Weeks"); await sleep(1000); check("menu opens past weeks", (await ev(`location.pathname`)) === "/past-weeks");
-  await ev(`document.getElementById('week-2026-10-05').click()`); await sleep(1200); t = await text();
+  await ev(`document.querySelector('#week-2026-10-05 .week-link').click()`); await sleep(1200); t = await text();
   check("a past week is read-only", t.includes("E2E Past Decided") && !t.includes("Change my answers") && !t.includes("Booked?") && !t.includes("Checked") && t.includes("← Past weeks"), t.slice(0, 200));
   check("a past week has no calendar link", !t.includes("Add to Google Calendar"));
   await click("← Past weeks"); await sleep(1000); check("back goes to past weeks", (await ev(`location.pathname`)) === "/past-weeks");
   await go("/weeks/2026-09-28"); t = await text(); check("a skipped past week can't be unskipped", t.includes("You skipped this week") && !t.includes("Review this week"));
   await go("/weeks/2026-09-21"); t = await text(); check("a past week without a plan says so", t.includes("You didn't save a plan") && t.includes("E2E Past Partial") && !t.includes("Are you interested?"), t.slice(0, 200));
+
+  // ---------- did you go? ----------
+  const [firstPast, , , , olderPast] = PAST;
+  const logged = async (id) => must(await admin.from("attendance").select("*").eq("user_id", account.user.id).eq("event_id", id).maybeSingle());
+  const history = async (id, kind) => must(await admin.from("response_log").select("value").eq("user_id", account.user.id).eq("event_id", id).eq("kind", kind).order("id")).map((r) => r.value);
+  const PANE = `document.querySelector('.log-dialog .pane:not([inert])')`;
+  const pane = async () => (await ev(`${PANE}?.innerText`)) ?? "";
+  const modalOpen = () => ev(`!!document.querySelector('.log-dialog[open]')`);
+  // Presses a button by its text, inside the named question if there is one.
+  const press = async (label, question) => {
+    const ok = await ev(`(()=>{const p=${PANE};const root=${question ? `p?.querySelector('[role="group"][aria-label=${JSON.stringify(question)}]')` : "p"};const b=root&&[...root.querySelectorAll('button')].find(x=>x.innerText.trim()===${JSON.stringify(label)}||x.getAttribute('aria-label')===${JSON.stringify(label)});if(!b)return false;b.focus();b.click();return true})()`);
+    if (!ok) throw new Error(`could not press ${label}${question ? ` in ${question}` : ""}`);
+    await sleep(650);
+  };
+  const openLog = async (eventId) => { await ev(`document.querySelector('[data-log="${eventId}"]').click()`); await sleep(400); };
+  const type = async (selector, value) => { await ev(`${PANE}.querySelector(${JSON.stringify(selector)}).focus()`); await send("Input.insertText", { text: value }); await sleep(600); };
+  const size = () => ev(`(()=>{const r=document.querySelector('.log-dialog').getBoundingClientRect();return r.width+'x'+r.height})()`);
+
+  await go("/"); check("home counts what's left to log", (await ev(`document.getElementById('to-log')?.innerText`)) === "3 events to log");
+  await click("3 events to log"); await sleep(1200);
+  check("which opens past weeks, with the same count", (await ev(`location.pathname`)) === "/past-weeks" && (await ev(`document.getElementById('to-log').innerText`)) === "3 events to log");
+  check("every commitment is listed once, in date order", (await ev(`[...document.querySelectorAll('[data-log]')].map(b=>b.dataset.log).join()`)) === [firstPast.id, SECOND, olderPast.id].join());
+  await openLog(firstPast.id); t = await pane();
+  const before = await size();
+  check("the modal asks one question first", t.includes("Did you go?") && t.includes(firstPast.name) && !t.includes("How was it?"), t);
+  check("it's a labelled modal with focus inside", await ev(`document.querySelector('.log-dialog').matches(':modal')&&document.getElementById('log-title').innerText===${JSON.stringify(firstPast.name)}&&document.querySelector('.log-dialog').contains(document.activeElement)`));
+  await shot("log-ask");
+  await press("I went"); t = await pane();
+  check("one tap saves", (await logged(firstPast.id))?.went === true && t.includes("Woohoo!") && t.includes("Saved. Everything below is optional."), t);
+  check("confetti the first time", await ev(`!!${PANE}.querySelector('.confetti')`));
+  check("the modal keeps its size", (await size()) === before && before === "600x560", await size());
+  check("only one step is left after sliding", (await ev(`document.querySelectorAll('.log-dialog .pane').length`)) === 1);
+  check("no rating, so neither good nor bad", !t.includes("What made it good?") && !t.includes("What made it bad?"));
+  await press("It was okay", "How was it?"); t = await pane();
+  check("It was okay asks both", t.includes("What made it good?") && t.includes("What made it bad?"));
+  await press("The venue", "What made it good?"); await press("The price", "What made it bad?"); await press("Other", "What made it bad?");
+  await type(".neutral + .input", "Too loud");
+  await press("Yes", "Would you do something like this again?"); await press("Solo", "Who were you with?"); await press("Met someone new"); await type("textarea", "A note");
+  let entry = await logged(firstPast.id);
+  check("every answer is in the database", entry.rating === 3 && entry.again === "yes" && entry.company === "solo" && entry.met_someone && entry.good.join() === "venue" && entry.bad.join() === "price,other" && entry.bad_other === "Too loud" && entry.note === "A note", JSON.stringify(entry));
+  await shot("log-form");
+  await press("Liked it", "How was it?"); t = await pane(); entry = await logged(firstPast.id);
+  check("a better rating drops what made it bad", !t.includes("What made it bad?") && entry.rating === 4 && !entry.bad.length && entry.bad_other === null && entry.good.join() === "venue");
+  await press("Solo", "Who were you with?"); check("tapping again clears an answer", (await logged(firstPast.id)).company === null);
+  await press("Hated it", "How was it?"); t = await pane(); entry = await logged(firstPast.id);
+  check("a low rating is thanked, and drops what made it good", t.includes("Thanks for giving it a try.") && !t.includes("What made it good?") && !entry.good.length);
+  await press("Liked it", "How was it?");
+  check("the history has every change", (await history(firstPast.id, "rating")).join() === "3,4,1,4" && (await history(firstPast.id, "went")).join() === "yes" && (await history(firstPast.id, "company")).join() === "solo,", JSON.stringify(await history(firstPast.id, "rating")));
+  await press("Next: E2E Past Second"); check("Next asks about the next one in the list", (await pane()).includes("E2E Past Second") && (await pane()).includes("Didn't make it"));
+  await press("Didn't make it"); t = await pane();
+  check("missing one is met kindly", t.includes("No worries, it happens.") && t.includes("What got in the way?") && !t.includes("How was it?"));
+  check("a past week has no Next up", !t.includes("Next up"));
+  await press("Went to a different event", "What got in the way?"); await press("Work", "What got in the way?");
+  check("a different event still counts as getting out", (await pane()).includes("You still got out. Nice!") && (await logged(SECOND)).reasons.join() === "different_event,work");
+  await shot("log-missed");
+  await press(`Next: ${olderPast.name}`); await press("I went"); t = await pane();
+  check("Next goes away after the last one", !t.includes("Next:") && t.includes("Done"));
+  await press("Done"); check("Done closes it", !(await modalOpen()));
+  t = await text(); check("the list shows the results", (t.match(/✓ Went/g) || []).length === 2 && t.includes("Didn't make it") && t.includes("You're all caught up!"), t);
+  await shot("past-weeks-logged");
+  await go("/past-weeks"); check("results survive reload", (await text()).includes("You're all caught up!"));
+  await openLog(firstPast.id); t = await pane(); check("a result reopens its answers", t.includes("How was it?") && (await ev(`${PANE}.querySelector('.scale [aria-pressed="true"]').innerText`)) === "Liked it" && !(await ev(`!!${PANE}.querySelector('.confetti')`)));
+  await press("Back to Did you go?"); await press("Didn't make it"); entry = await logged(firstPast.id);
+  check("changing the answer drops what no longer applies", entry.went === false && entry.rating === null && entry.again === null && !entry.met_someone && entry.note === "A note");
+  await press("Back to Did you go?"); await press("I went"); check("changing back restores it", (await logged(firstPast.id)).rating === 4);
+  await press("Clear my answer"); check("clearing asks again", !(await logged(firstPast.id)) && (await pane()).includes("Did you go?") && !(await pane()).includes("✓"));
+  check("clearing is in the history", (await history(firstPast.id, "went")).join() === "yes,no,yes,");
+  await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }); await sleep(400);
+  check("escape closes it, and focus goes back to the event", !(await modalOpen()) && (await ev(`document.activeElement.dataset.log`)) === firstPast.id);
+  check("one is left again", await has("1 event to log"));
+  await openLog(firstPast.id); await ev(`document.querySelector('.log-dialog').click()`); await sleep(400); check("clicking outside closes it", !(await modalOpen()));
+  await openLog(firstPast.id); await ev(`[...${PANE}.querySelectorAll('button')].find(b=>b.innerText.trim()==='I went').click();document.querySelector('.log-dialog').close()`); await sleep(1200);
+  check("closing right after a tap keeps the answer", (await logged(firstPast.id))?.went === true);
+  await go("/weeks/2026-10-05"); await openLog(firstPast.id); await press("Loved it", "How was it?"); await press("Done");
+  t = await ev(`document.getElementById('plan-${firstPast.id}').innerText`);
+  check("the week's page shows the result, a summary and Edit", t.includes("✓ Went") && !t.includes("Booked") && t.includes("Loved it") && t.includes("Edit"), t);
+  await shot("week-logged");
+
+  // A save that fails says so, then goes through once the connection is back.
+  await openLog(firstPast.id);
+  await send("Network.emulateNetworkConditions", { offline: true, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+  await press("Maybe", "Would you do something like this again?"); await sleep(1500);
+  check("a failed save says so", (await pane()).includes("That didn't save.") && !(await pane()).includes("Saved."), await pane());
+  await send("Network.emulateNetworkConditions", { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 }); await sleep(6500);
+  check("and then saves by itself", (await pane()).includes("Saved.") && (await logged(firstPast.id)).again === "maybe");
+  await press("Done");
+
+  await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] });
+  await go("/past-weeks"); await openLog(firstPast.id); await ev(`${PANE}.querySelector('[aria-label^="Back"]').click()`); await sleep(80);
+  check("reduced motion skips the slide", (await ev(`document.querySelectorAll('.log-dialog .pane').length`)) === 1 && (await ev(`getComputedStyle(${PANE}).animationName`)) === "none");
+  await send("Emulation.setEmulatedMedia", { features: [] });
+
+  for (const [w, h] of [[390, 844], [320, 568]]) {
+    await viewport(w, h, true); await go("/past-weeks"); check(`past weeks fit ${w}`, await noSideways()); await shot(`phone-${w}-past-weeks`);
+    await openLog(firstPast.id);
+    check(`the modal fills a ${w} phone`, (await size()) === `${w}x${h}`, await size());
+    check(`its questions fit ${w}`, await ev(`(()=>{const p=${PANE};return p.scrollWidth<=p.clientWidth&&[...p.querySelectorAll('.log-body,.seg')].every(x=>x.scrollWidth<=x.clientWidth)&&[...p.querySelectorAll('button')].every(b=>b.getBoundingClientRect().height>=44)})()`));
+    check(`Done stays in view at ${w}`, await ev(`${PANE}.querySelector('.log-foot').getBoundingClientRect().bottom<=innerHeight`));
+    await shot(`phone-${w}-log-form`); await press("Back to Did you go?"); await shot(`phone-${w}-log-ask`);
+  }
+  await viewport(1280, 1250);
+
+  // Straight to the database, the way someone would to get around the page.
+  const other = must(await admin.auth.admin.createUser({ email: OTHER_EMAIL, email_confirm: true })).user;
+  must(await admin.from("responses").insert({ user_id: other.id, event_id: firstPast.id, answer: "yes", shortlist_rank: 1 }));
+  must(await admin.from("plan_entries").insert({ user_id: other.id, event_id: firstPast.id }));
+  must(await admin.from("attendance").insert({ user_id: other.id, event_id: firstPast.id, went: true, note: "Private" }));
+  const direct = async (query, method = "GET", body, token = account.session.access_token) => {
+    const r = await fetch(`${URL_}/rest/v1/attendance${query}`, { method, headers: { apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, ...(token ? { Authorization: `Bearer ${token}` } : {}), "Content-Type": "application/json", Prefer: "return=representation" }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { ok: r.ok, rows: r.ok ? await r.json() : [] };
+  };
+  const mine = (await direct("?select=user_id")).rows;
+  check("you only see your own answers", mine.length === 3 && mine.every((r) => r.user_id === account.user.id), JSON.stringify(mine));
+  check("and can't change or delete anyone else's", !(await direct(`?user_id=eq.${other.id}`, "PATCH", { went: false })).rows.length && !(await direct(`?user_id=eq.${other.id}`, "DELETE")).rows.length && must(await admin.from("attendance").select("went").eq("user_id", other.id).single()).went === true);
+  check("or add answers for them", !(await direct("", "POST", { user_id: other.id, event_id: SECOND, went: true })).ok);
+  check("signed out sees nothing", !(await direct("?select=user_id", "GET", undefined, null)).rows.length);
+  check("only a committed event can be logged", !(await direct("", "POST", { event_id: PAST[2].id, went: true })).ok);
+  check("answers that don't apply are refused", !(await direct(`?event_id=eq.${SECOND}`, "PATCH", { rating: 5 })).ok);
 
   // ---------- booking saves ----------
   const alone = notBookedEvent.name;
@@ -537,10 +666,19 @@ async function main() {
   await go("/weeks/2026-11-09", WEDNESDAY);
   const tuesdayPlan = must(await admin.from("events").select("id").eq("event_date", "2026-11-10").in("id", (await db.plan()).map((p) => p.event_id))).map((e) => e.id);
   check("the week has a plan entry on Tuesday", tuesdayPlan.length > 0);
-  check("Tuesday plan cards are greyed out and locked", await ev(`${JSON.stringify(tuesdayPlan)}.every(id=>{const c=document.getElementById('plan-'+id);return c&&c.classList.contains('passed')&&[...c.querySelectorAll('.booked-btns button')].every(b=>b.disabled)&&!c.querySelector('.calendar-link')&&!c.innerText.includes('Checked')})`));
-  check("later plan cards stay open", await ev(`[...document.querySelectorAll('.plan-card:not(.passed)')].every(c=>[...c.querySelectorAll('.booked-btns button')].every(b=>!b.disabled)&&!!c.querySelector('.calendar-link'))`));
+  check("Tuesday plan cards ask Did you go? and can't be booked", await ev(`${JSON.stringify(tuesdayPlan)}.every(id=>{const c=document.getElementById('plan-'+id);return c&&!!c.querySelector('[data-log]')&&!c.querySelector('.booked-btns')&&!c.querySelector('.calendar-link')&&!c.innerText.includes('Checked')})`));
+  check("later plan cards stay open", await ev(`[...document.querySelectorAll('.plan-card')].filter(c=>!c.querySelector('[data-log]')).every(c=>[...c.querySelectorAll('.booked-btns button')].every(b=>!b.disabled)&&!!c.querySelector('.calendar-link'))`));
   check("Tuesday in All Options says it has passed", await ev(`document.getElementById('day-2026-11-10').classList.contains('passed')&&document.getElementById('day-2026-11-10').innerText.includes('This day has passed')&&!document.getElementById('day-2026-11-11').classList.contains('passed')`));
   await shot("passed-decided");
+  await go("/", WEDNESDAY); const thisWeek = await row("2026-11-09");
+  check("home asks about this week's event once its day is over", thisWeek.includes("Did you go?") && thisWeek.includes("Decided") && (await ev(`document.querySelectorAll('#week-2026-11-09 [data-log]').length`)) === tuesdayPlan.length, thisWeek);
+  await shot("home-ask");
+  await openLog(tuesdayPlan[0]); await press("Didn't make it"); t = await pane();
+  check("missing this week's event shows what's next", t.includes("Next up") && (await ev(`document.getElementById('next-up').getAttribute('href').startsWith('/weeks/2026-11-')`)), t);
+  await shot("log-next-up");
+  await ev(`document.getElementById('next-up').click()`); await sleep(1500);
+  check("and opens it", (await ev(`location.pathname`)).startsWith("/weeks/2026-11-") && !(await modalOpen()));
+  await go("/weeks/2026-11-09", WEDNESDAY);
   await click("Change my answers");
   check("Tuesday's answers are disabled", await ev(`(()=>{const b=[...document.querySelectorAll('#day-2026-11-10 .answers button')];return b.length>0&&b.every(x=>x.disabled)})()`));
   check("Wednesday's answers still work", await ev(`[...document.querySelectorAll('#day-2026-11-11 .answers button')].every(x=>!x.disabled)`));
@@ -597,9 +735,7 @@ async function main() {
   await viewport(1280, 1250);
 
   // ---------- security and the real data ----------
-  const ownerAfter = must(await admin.from("responses").select("event_id, answer, shortlist_rank").eq("user_id", account.source.id));
-  const key = (rows) => JSON.stringify(rows.map((r) => [r.event_id, r.answer, r.shortlist_rank]).sort());
-  check("the owner's data is untouched", key(ownerBefore) === key(ownerAfter));
+  check("the owner's data is untouched", ownerBefore === (await ownerData()));
   check("no page errors", pageErrors.length === 0, [...new Set(pageErrors)].join(" | ").slice(0, 500));
 
   // ---------- log out, last because it ends the session ----------

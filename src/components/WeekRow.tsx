@@ -1,8 +1,10 @@
 import Link from "next/link";
-import { priceText, relativeWeek, shortDate, weekLabel, weekRange } from "@/lib/weeks/format";
+import { passedPlan } from "@/lib/attendance/queue";
+import { priceText, relativeWeek, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
 import { bookingLine, countable, isDecided, planIds, toReview, weekStatus } from "@/lib/weeks/state";
 import type { WeekEvent, WeekInfo, WeekState } from "@/lib/weeks/types";
-import { Poster, Tag } from "./parts";
+import { LogControl } from "./Attendance";
+import { BookingTag, Poster, Tag } from "./parts";
 
 type Props = { week: WeekInfo; events: WeekEvent[]; state: WeekState; today: string };
 
@@ -11,9 +13,12 @@ export default function WeekRow({ week, events, state, today }: Props) {
   const status = weekStatus(week.start, today, week.isReady && (events.length > 0 || !!state.customDays), state);
   const rowId = `week-${week.start}`;
   const href = `/weeks/${week.start}`;
+  // Once a committed day is over, the row lists every commitment, each with its own control.
+  const toAsk = passedPlan(events, state, today);
+  const label = weekLabel(week.start);
   const title = (
     <div className="c-week">
-      <div className="heading" style={{ fontSize: 19 }}>{weekLabel(week.start)}</div>
+      <div className="heading" style={{ fontSize: 19 }}>{toAsk.length ? <Link className="week-link" href={href}>{label}</Link> : label}</div>
       {status !== "past" && <div className="muted" style={{ fontSize: 13 }}>{relativeWeek(week.start, today)}</div>}
       <div className="muted" style={{ fontSize: 13 }}>{weekRange(week.start)}</div>
     </div>
@@ -39,11 +44,37 @@ export default function WeekRow({ week, events, state, today }: Props) {
     );
   }
 
+  const waiting = status === "decided" ? toReview(events, state, today).length : 0;
+  const toReviewLine = `${waiting} option${waiting === 1 ? "" : "s"} to review`;
+  if (toAsk.length) {
+    return (
+      <div className="row logs" id={rowId}>
+        {title}
+        {status !== "past" && <div className="c-status"><Tag kind={isDecided(state) ? "going" : "soft"}>{isDecided(state) ? "Decided" : "To review"}</Tag></div>}
+        <div className="c-events">
+          {events.filter((e) => state.plan[e.id]).map((e) => (
+            <div className="c-event" key={e.id}>
+              <div className="c-plan">
+                <Poster event={e} alt="" className="thumb" />
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800 }}>{e.name}</div>
+                  <div className="small muted">{shortDate(e.date)}, {timeText(e)}</div>
+                </div>
+              </div>
+              <div className="c-next">{toAsk.includes(e) ? <LogControl event={e} /> : <BookingTag booking={state.plan[e.id].booking} />}</div>
+            </div>
+          ))}
+          {waiting > 0 && <div className="to-review" style={{ fontWeight: 800 }}>{toReviewLine}</div>}
+          {status === "review" && <div className="to-review" style={{ fontWeight: 800 }}>Continue review →</div>}
+        </div>
+      </div>
+    );
+  }
+
   if (isDecided(state)) {
     const plan = planIds(state);
     const first = events.find((e) => e.id === plan[0])!;
     const others = plan.length - 1;
-    const waiting = status === "decided" ? toReview(events, state, today).length : 0;
     return (
       <Link className="row" id={rowId} href={href}>
         {title}
@@ -63,7 +94,7 @@ export default function WeekRow({ week, events, state, today }: Props) {
         <div className="c-next" style={{ fontWeight: 800 }}>
           {bookingLine(state)}
           {waiting > 0 && (
-            <span className="to-review"> · {waiting} option{waiting === 1 ? "" : "s"} to review</span>
+            <span className="to-review"> · {toReviewLine}</span>
           )}
         </div>
       </Link>
