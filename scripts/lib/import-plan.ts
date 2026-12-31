@@ -5,6 +5,7 @@
 // nobody has edited it, so a change at the source is safe to copy. If it doesn't match, the
 // edit was made by hand, and it stays.
 
+import type { Gap } from "./run-schedule.ts";
 import { parseTime, toEventRow, type EventRow, type NotionPage } from "./notion-events.ts";
 
 export type Listing = {
@@ -16,6 +17,7 @@ export type Listing = {
   venue: string | null;
   neighborhood: string | null;
   type: string | null;
+  format: string | null;
   featuring: string | null;
   price: number | null;
   availability: string | null;
@@ -34,6 +36,8 @@ export type Flag = "missing" | "postponed" | "cancelled";
 export type SourceInfo = {
   name: string; // the Source option in Notion
   fallbackLink: string; // used when an event has no link of its own
+  fallbackPoster?: string; // the same, for images
+  trustAvailability?: boolean; // take availability from the source when linking a row that was already in Notion
   stableKeys: boolean; // whether a key survives a rename or a new date
   rowKey: (row: EventRow) => string | null; // the key for a row that's already in Notion
 };
@@ -93,6 +97,7 @@ const PROPERTIES: Record<Field, { property: string; write: (value: Value) => unk
   venue: { property: "Venue", write: rich },
   neighborhood: { property: "Neighborhood", write: select },
   type: { property: "Type", write: select },
+  format: { property: "Format", write: select },
   featuring: { property: "Featuring", write: rich },
   price: { property: "Price", write: (v) => ({ number: v }) },
   availability: { property: "Availability", write: select },
@@ -123,7 +128,8 @@ function inNotion(field: Field, row: EventRow, page: NotionPage, info: SourceInf
   if (field === "poster") {
     const file = page.properties["Poster or Image"]?.files?.[0];
     // An uploaded poster was chosen by hand, so it never matches the source's.
-    return file?.file ? "uploaded by hand" : (file?.external?.url ?? null);
+    const url = file?.external?.url ?? null;
+    return file?.file ? "uploaded by hand" : url === info.fallbackPoster ? null : url;
   }
   if (field === "link") return row.link === info.fallbackLink ? null : row.link;
   if (field === "date") return row.event_date;
@@ -139,6 +145,7 @@ export function newPage(l: Listing, info: SourceInfo) {
   const properties: Record<string, unknown> = { Source: select(info.name), Interest: select("-") };
   for (const field of FIELDS) if (l[field] !== null) properties[PROPERTIES[field].property] = PROPERTIES[field].write(l[field]);
   if (!l.link) properties["Source Link"] = { url: info.fallbackLink };
+  if (!l.poster && info.fallbackPoster) properties["Poster or Image"] = PROPERTIES.poster.write(info.fallbackPoster);
   return { properties, children: l.notes.length ? [{ type: "paragraph", paragraph: rich(l.notes.join(" ")) }] : [] };
 }
 
@@ -161,11 +168,12 @@ export type PlanInput = {
   pages: NotionPage[]; // must include the page for every listed event dew remembers, if it still exists
   today: string;
   last: string | null; // the last day this source was read for, or null for everything it lists
+  gaps?: Gap[]; // dates the source couldn't show, so events there aren't missing
   isComplete: boolean; // false when the source returned suspiciously little
   checkedOn?: Map<string, string>; // keys whose own page was opened, and the date
 };
 
-export function planImport({ info, listings, memory, pages, today, last, isComplete, checkedOn = new Map() }: PlanInput): Plan {
+export function planImport({ info, listings, memory, pages, today, last, gaps = [], isComplete, checkedOn = new Map() }: PlanInput): Plan {
   const plan: Plan = { create: [], update: [], remember: [], flagged: [], kept: [], elsewhere: [], linked: 0, unchanged: 0, deleted: 0 };
   const rows = pages.flatMap((page) => {
     const { row } = toEventRow(page);
@@ -204,6 +212,14 @@ export function planImport({ info, listings, memory, pages, today, last, isCompl
         if (candidates.length === 1 && openListings.filter((other) => fits(other, candidates[0])).length === 1) pair(l, candidates[0]);
       }
     }
+    // Some keys and links include the start time, so a new time changes both.
+    const isRetimed = (l: Listing, m: Memory) => m.event_date === l.date && memoryName(m) !== "" && memoryName(m) === simplify(l.name);
+    const openListings = listings.filter((l) => !matched.has(l));
+    const openMemory = memory.filter((m) => !used.has(m));
+    for (const l of openListings) {
+      const candidates = openMemory.filter((m) => isRetimed(l, m));
+      if (candidates.length === 1 && openListings.filter((other) => isRetimed(other, candidates[0])).length === 1) pair(l, candidates[0]);
+    }
   }
 
   // Rows dew has no source details for yet, such as ones added by hand or by Claude.
@@ -232,9 +248,16 @@ export function planImport({ info, listings, memory, pages, today, last, isCompl
       // The first time dew sees a row that was already in Notion, it only takes notes.
       const placeholder = memory.find((m) => m.notion_page_id === claim.page.id);
       if (placeholder) used.add(placeholder);
-      plan.remember.push({ ...newMemory(l, claim.page.id, checked), id: placeholder?.id });
+      const linked = { ...newMemory(l, claim.page.id, checked), id: placeholder?.id };
+      const wasAvailable = inNotion("availability", claim.row, claim.page, info);
+      const isRefreshed = !!info.trustAvailability && l.availability !== null && !same("availability", l.availability, wasAvailable);
+      if (isRefreshed) {
+        const properties = { Availability: PROPERTIES.availability.write(l.availability) };
+        plan.update.push({ name: l.name, date: l.date, pageId: claim.page.id, properties, changes: [`Availability: ${wasAvailable ?? "blank"} to ${l.availability}`], memory: linked });
+      } else plan.remember.push(linked);
       plan.linked += 1;
       for (const field of FACTS) {
+        if (field === "availability" && isRefreshed) continue;
         const now = inNotion(field, claim.row, claim.page, info);
         if (l[field] !== null && !same(field, l[field], now)) plan.kept.push(`${label(l)}: ${PROPERTIES[field].property} is ${now ?? "blank"} in Notion, ${l[field]} at the source`);
       }
@@ -283,7 +306,7 @@ export function planImport({ info, listings, memory, pages, today, last, isCompl
   // Events the source has dropped. Today's are left out, because sites often take them down
   // once they start. A short read can't be trusted to say what's gone.
   if (!isComplete) return plan;
-  const expected = (date: string) => date > today && (!last || date <= last);
+  const expected = (date: string) => date > today && (!last || date <= last) && !gaps.some((g) => date >= g.from && date <= g.to);
   for (const m of memory) {
     if (used.has(m) || !m.notion_page_id || !expected(m.event_date)) continue;
     const match = rowById.get(m.notion_page_id);

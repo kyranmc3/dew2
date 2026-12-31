@@ -2,6 +2,7 @@
 
 import { httpUrl, type Listing, type Memory, type SourceInfo } from "./import-plan.ts";
 import { parseTime } from "./notion-events.ts";
+import { plainText } from "./web-pages.ts";
 
 const HOST = "https://wl.eventim.us";
 export const CALENDAR = `${HOST}/BabysAllRightBrooklyn`;
@@ -14,18 +15,6 @@ export const babys: SourceInfo = {
   stableKeys: true, // the number in the link stays the same when the rest changes
   rowKey: (row) => showId(row.link),
 };
-
-const ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " ", rsquo: "’", lsquo: "‘", ldquo: "“", rdquo: "”", ndash: "–", mdash: "—", eacute: "é" };
-export function plainText(html: string | undefined): string | null {
-  const text = (html ?? "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/&(?:#(\d+)|#x([\da-f]+)|(\w+));/gi, (all, decimal, hex, name) =>
-      decimal || hex ? String.fromCodePoint(decimal ? Number(decimal) : parseInt(hex, 16)) : (ENTITIES[name] ?? ENTITIES[name.toLowerCase()] ?? all),
-    )
-    .replace(/\s+/g, " ")
-    .trim();
-  return text || null;
-}
 
 const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 function isoDate(value: string | undefined): string | null {
@@ -72,6 +61,7 @@ export function readCalendar(html: string): { listings: Listing[]; broken: numbe
         venue: "Baby's All Right",
         neighborhood: "Williamsburg",
         type: typeFor(name),
+        format: null,
         featuring: null,
         price: null,
         availability: null,

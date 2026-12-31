@@ -40,7 +40,7 @@ jobs:
   update:
     if: ${{ !inputs.test_alert }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -58,6 +58,19 @@ jobs:
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 10
         run: npm run import -- babys-all-right --write $IF_NEEDED
+      # These three skip themselves unless a weekly check or a monthly try is due.
+      - name: Lectures on Tap
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
+        run: npm run import -- lectures-on-tap --write $IF_NEEDED
+      - name: The Moth
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 8
+        run: npm run import -- the-moth --write $IF_NEEDED
+      - name: Recess Grove
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 8
+        run: npm run import -- recess-grove --write $IF_NEEDED
       - name: Notion to dew
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         timeout-minutes: 8

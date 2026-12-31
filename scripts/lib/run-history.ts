@@ -2,6 +2,7 @@
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Memory } from "./import-plan.ts";
+import type { ScheduledRun } from "./run-schedule.ts";
 
 export type Result = "succeeded" | "needs_attention" | "failed";
 export type Run = {
@@ -13,7 +14,10 @@ export type Run = {
   result: Result | null; // null if it stopped before finishing
   found: number | null;
   alerted: boolean;
-  details: { isLow?: boolean; isBlocked?: boolean };
+  kind: "monthly" | "weekly" | null; // null for daily runs and runs started by hand
+  target_month: string | null;
+  attempt: number | null;
+  details: { isLow?: boolean; isBlocked?: boolean; months?: Record<string, number> };
 };
 
 const daysBefore = (date: string, days: number) => new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10);
@@ -45,7 +49,7 @@ export const triggeredBy = () => (process.env.GITHUB_EVENT_NAME === "schedule" ?
 export async function readHistory(supabase: SupabaseClient, source: string): Promise<Run[]> {
   const { data, error } = await supabase
     .from("import_runs")
-    .select("id, source, run_date, started_at, finished_at, result, found, alerted, details")
+    .select("id, source, run_date, started_at, finished_at, result, found, alerted, kind, target_month, attempt, details")
     .eq("source", source)
     .order("started_at", { ascending: false })
     .limit(30);
@@ -53,8 +57,8 @@ export async function readHistory(supabase: SupabaseClient, source: string): Pro
   return data as Run[];
 }
 
-export async function startRun(supabase: SupabaseClient, source: string, today: string): Promise<number> {
-  const { data, error } = await supabase.from("import_runs").insert({ source, trigger: triggeredBy(), run_date: today }).select("id").single();
+export async function startRun(supabase: SupabaseClient, source: string, today: string, scheduled: ScheduledRun | null = null): Promise<number> {
+  const { data, error } = await supabase.from("import_runs").insert({ source, trigger: triggeredBy(), run_date: today, ...scheduled }).select("id").single();
   if (error) throw new Error(`The run couldn't be recorded: ${error.message}`);
   return data.id;
 }

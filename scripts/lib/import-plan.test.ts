@@ -17,6 +17,7 @@ const listing = (changes: Partial<Listing> = {}, info = byName): Listing => {
     venue: "Poise",
     neighborhood: "Bed-Stuy",
     type: "Storytelling",
+    format: null,
     featuring: null,
     price: 20,
     availability: "Available",
@@ -226,4 +227,38 @@ test("two events with the same name and date stay separate", () => {
   assert.deepEqual(p.create, []);
   assert.deepEqual(p.remember.map((m) => m.notion_page_id), ["page-1", "page-2"]);
   assert.deepEqual(p.kept, []);
+});
+
+const trusting: SourceInfo = { ...byId, trustAvailability: true };
+test("availability can come from the source when a row is first linked, and nothing else does", () => {
+  const mine = page(listing({ start: "6:00 PM", availability: "Available" }, byId), "page-1", byId);
+  const now = listing({ availability: "Sold Out" }, byId);
+  const first = plan({ info: trusting, listings: [now], pages: [mine] });
+  assert.deepEqual(first.update[0].properties, { Availability: { select: { name: "Sold Out" } } });
+  assert.deepEqual([first.create.length, first.linked, first.remember.length, first.kept.length], [0, 1, 0, 1]);
+  assert.deepEqual(plan({ info: byId, listings: [now], pages: [mine] }).update, []);
+  // After that, a hand edit wins again.
+  const edited = page({ ...now, availability: "Waitlist" }, "page-1", byId);
+  assert.deepEqual(plan({ info: trusting, listings: [listing({ availability: "Available" }, byId)], memory: [{ ...first.update[0].memory, id: 7 }], pages: [edited] }).update, []);
+  // If the source says nothing, Notion's version stays.
+  assert.deepEqual(plan({ info: trusting, listings: [listing({ availability: null }, byId)], pages: [mine] }).update, []);
+});
+
+test("events in a gap the source can't show aren't counted as dropped", () => {
+  const l = listing();
+  const gaps = [{ from: "2027-01-20", to: "2027-01-31" }];
+  assert.deepEqual(plan({ memory: [remembered(l)], pages: [page(l)], gaps }).remember, []);
+  assert.deepEqual(plan({ pages: [page(l)], gaps }).remember, []);
+  assert.equal(plan({ memory: [remembered(l)], pages: [page(l)], gaps: [{ from: "2027-01-21", to: "2027-01-31" }] }).remember.length, 1);
+});
+
+test("a new start time keeps the row, even when the key and link include the time", () => {
+  const timed: SourceInfo = { ...byName, rowKey: (r) => `${r.event_date} ${r.start_time} ${r.name}` };
+  const at = (time: string) => listing({ key: `2027-01-20 ${time} Poetry Night`, start: time, link: `https://tickets.example.com/e?at=${time}` });
+  const moved = plan({ info: timed, listings: [at("20:00")], memory: [remembered(at("19:00"))], pages: [page(at("19:00"))] });
+  assert.deepEqual([moved.create.length, moved.update.length], [0, 1]);
+  assert.deepEqual(Object.keys(moved.update[0].properties).sort(), ["Source Link", "Start Time"]);
+  // With two on the same day, a new one is only an addition.
+  const both = plan({ info: timed, listings: [at("11:00"), at("13:00")], memory: [remembered(at("11:00"))], pages: [page(at("11:00"))] });
+  assert.deepEqual([both.create.length, both.unchanged], [1, 1]);
 });
