@@ -29,6 +29,10 @@ export const AUTOMATIONS = ["Black Link Up", "Baby's All Right", "Lectures on Ta
 // usual month. Automations that aren't listed here run every day.
 export const ENOUGH: Record<string, number | undefined> = { "Lectures on Tap": 10, "The Moth": 3, "Recess Grove": 20 };
 
+// When the job starts each day, in UTC, from .github/workflows/sync.yml. The second start only
+// does what hasn't succeeded yet.
+export const STARTS = ["09:17", "15:17"];
+
 const FIRST_DAY = 18;
 export const ATTEMPTS = 5;
 

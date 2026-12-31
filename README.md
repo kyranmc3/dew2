@@ -69,7 +69,7 @@ Without `--write`, it only previews. `NOTION_TOKEN` needs permission to insert a
 - **Nothing is deleted.** Events that a source drops, postpones or cancels are flagged in the run history.
 - **It's gentle.** Pages open one at a time, sold-out talks aren't opened again, and if Baby's shows a waiting room, its show pages are left alone until the next day.
 
-`.github/workflows/sync.yml` runs the imports that are due and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table, and the Automations page shows the last run, its status and the next run. Only accounts in the `admins` table can open it. Add yours in the Supabase dashboard. When something needs attention, the job fails on purpose, which makes GitHub send an email. None of these sources offers an official API, so an import stops if the format changes.
+`.github/workflows/sync.yml` runs the imports that are due and then the sync, twice a day. The second run only does what hasn't succeeded yet, because GitHub can start scheduled jobs late or skip them. Each attempt is saved in the `import_runs` table, and the Automations page shows each source's status, last run, last updates and next run. Only accounts in the `admins` table can open it. Add yours in the Supabase dashboard. When something needs attention, the job fails on purpose, which makes GitHub send an email. None of these sources offers an official API, so an import stops if the format changes.
 
 ## Test
 

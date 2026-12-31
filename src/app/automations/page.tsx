@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ExternalLink, Tag } from "@/components/parts";
-import { isAdmin, loadFlaggedEvents, loadHistories, type FlaggedEvent } from "@/lib/automations/data";
+import { ScrollTable } from "@/components/ScrollTable";
+import { isAdmin, loadAutomations, loadFlaggedEvents, type FlaggedEvent } from "@/lib/automations/data";
 import { mondayOf } from "@/lib/automations/schedule";
-import { changeLists, currentStatus, describeRun, headline, lastSuccess, needsALook, nextRun, runKind, runStatus, whenText, type FullRun, type Status } from "@/lib/automations/status";
+import { summarize, type Status } from "@/lib/automations/status";
 import { createClient } from "@/lib/supabase/server";
 import { shortDate, todayInNewYork } from "@/lib/weeks/format";
 
@@ -13,68 +14,30 @@ export async function generateMetadata(): Promise<Metadata> {
   return (await isAdmin(await createClient())) ? { title: "Automations · dew" } : {};
 }
 
-const RUNS_SHOWN = 10;
+const KINDS: Record<Status, string> = { Success: "going", Failed: "failed", "Sync in Progress": "progress", Warning: "waitlist", Missed: "missed" };
+const COLUMNS = ["Source", "Status", "Last Run", "Result", "Last Updates", "Next Run"];
 
-const StatusTag = ({ status }: { status: Status }) => <Tag kind={needsALook(status) ? "sold" : status === "Worked" ? "going" : "soft"}>{status}</Tag>;
-
-function RunItem({ run, today, now }: { run: FullRun; today: string; now: Date }) {
-  const changes = changeLists(run);
-  const heading = (
-    <>
-      <span className="run-when">{whenText(run, today)}</span> <StatusTag status={runStatus(run, now)} />
-      <span className="run-line muted">
-        {runKind(run)}. {describeRun(run, now)}
-      </span>
-    </>
-  );
-  if (!changes.length && !run.details.error) return <li className="run"><div className="run-head">{heading}</div></li>;
+// The roles are written out because phones show each row as a block, which would otherwise
+// stop screen readers from treating this as a table.
+function Row({ row }: { row: ReturnType<typeof summarize> }) {
   return (
-    <li className="run">
-      <details>
-        <summary className="run-head">{heading}</summary>
-        <div className="run-changes">
-          {run.details.error && <p className="run-error">{run.details.error}</p>}
-          {changes.map(({ label, lines }) => (
-            <div key={label}>
-              <div style={{ fontWeight: 700 }}>{label}</div>
-              <ul>{lines.map((line, i) => <li key={i}>{line}</li>)}</ul>
-            </div>
-          ))}
-        </div>
-      </details>
-    </li>
-  );
-}
-
-function Automation({ source, history, status, today, now }: { source: string; history: FullRun[]; status: Status; today: string; now: Date }) {
-  const latest = history[0];
-  const hasProblem = latest && runStatus(latest, now) !== "Worked" && runStatus(latest, now) !== "Running";
-  const success = hasProblem ? lastSuccess(history, now) : undefined;
-  return (
-    <article className="automation" aria-label={source}>
-      <div className="head">
-        <h2 style={{ fontSize: 19 }}>{source}</h2>
-        <StatusTag status={status} />
-      </div>
-      {latest && (
-        <p>
-          {status === "Late" && "Last run: "}
-          {whenText(latest, today)}. {describeRun(latest, now)}
-        </p>
-      )}
-      {hasProblem && <p>Last success: {success ? whenText(success, today) : "none in its recent runs"}</p>}
-      <p className="muted">Next: {nextRun(source, history, today)}</p>
-      {latest && (
-        <details className="runs">
-          <summary>Recent runs</summary>
-          <ol>
-            {history.slice(0, RUNS_SHOWN).map((run) => (
-              <RunItem key={run.id} run={run} today={today} now={now} />
-            ))}
-          </ol>
-        </details>
-      )}
-    </article>
+    <tr role="row">
+      <th role="rowheader" scope="row">{row.source}</th>
+      <td role="cell">{row.status && <Tag kind={KINDS[row.status]}>{row.status}</Tag>}</td>
+      <td role="cell">{row.lastRun}</td>
+      <td role="cell">
+        {row.result}
+        {row.lastSuccess && <span className="more">Last success: {row.lastSuccess}</span>}
+      </td>
+      <td role="cell" data-label="Last updates">
+        {row.updates ? row.updates.what : "None yet"}
+        {row.updates && <span className="more">{row.updates.when}</span>}
+      </td>
+      <td role="cell" data-label="Next">
+        {row.next.type}
+        <span className="more">{row.next.when}</span>
+      </td>
+    </tr>
   );
 }
 
@@ -85,34 +48,27 @@ export default async function AutomationsPage() {
   if (!(await isAdmin(supabase))) notFound();
 
   const today = todayInNewYork();
-  const [histories, flagged] = await Promise.all([loadHistories(supabase), loadFlaggedEvents(supabase, today)]);
+  const [automations, flagged] = await Promise.all([loadAutomations(supabase), loadFlaggedEvents(supabase, today)]);
   const now = new Date();
-  const automations = histories.map(({ source, history }) => ({ source, history, status: currentStatus(source, history, today, now) }));
 
   return (
     <div className="wrap page" style={{ gap: 26 }}>
       <Link className="link" href="/">← All weeks</Link>
-      <div>
-        <h1 className="page-title" style={{ fontSize: 40 }}>Automations</h1>
-        <p id="automations-headline">{headline(automations.map((a) => a.status))}</p>
-      </div>
-      <div className="weeks" id="automations">
-        {automations.map((a) => (
-          <Automation key={a.source} {...a} today={today} now={now} />
-        ))}
-      </div>
+      <h1 className="page-title" style={{ fontSize: 40 }}>Automations</h1>
       {flagged.length > 0 && (
         <section className="section" id="events-to-check">
           <h2 style={{ fontSize: 24 }}>Events to check ({flagged.length})</h2>
           <ul className="weeks flagged">
             {flagged.map((e) => (
-              <li key={e.id} className="automation">
-                <div style={{ fontWeight: 800 }}>
-                  {e.name}, {shortDate(e.date)}
+              <li key={e.id}>
+                <div>
+                  <div style={{ fontWeight: 800 }}>
+                    {e.name}, {shortDate(e.date)}
+                  </div>
+                  <p>
+                    {REASONS[e.flag]} {e.source}.{e.isCommitted && " It's in your plan."}
+                  </p>
                 </div>
-                <p>
-                  {REASONS[e.flag]} {e.source}.{e.isCommitted && " It's in your plan."}
-                </p>
                 <div className="flagged-links">
                   <Link className="link" href={`/weeks/${mondayOf(e.date)}`}>See the week</Link>
                   <ExternalLink href={`https://www.notion.so/${e.id}`}>Open in Notion</ExternalLink>
@@ -122,6 +78,24 @@ export default async function AutomationsPage() {
           </ul>
         </section>
       )}
+      <div className="weeks" id="automations">
+        <ScrollTable label="Automations">
+          <table className="automations" role="table">
+            <thead role="rowgroup">
+              <tr role="row">
+                {COLUMNS.map((name) => (
+                  <th key={name} role="columnheader" scope="col">{name}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody role="rowgroup">
+              {automations.map((a) => (
+                <Row key={a.source} row={summarize(a, today, now)} />
+              ))}
+            </tbody>
+          </table>
+        </ScrollTable>
+      </div>
     </div>
   );
 }
