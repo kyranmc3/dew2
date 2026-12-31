@@ -18,6 +18,15 @@ export function weekRange(monday: string) {
   return `${shortDay(start)} ${monthDay(start)} - ${shortDay(end)} ${monthDay(end)}`;
 }
 
+// "Thu to Sat only", for a week with its own days. Takes sorted dates.
+export function customDaysLabel(dates: string[]) {
+  if (dates.length === 7) return "Every day";
+  const names = dates.map((d) => shortDay(toDate(d)));
+  const inARow = toDate(dates.at(-1)!).getTime() - toDate(dates[0]).getTime() === (dates.length - 1) * 86400000;
+  if (inARow && names.length > 2) return `${names[0]} to ${names.at(-1)} only`;
+  return `${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]} only`;
+}
+
 // "19:00:00" becomes "7:00 PM".
 export function time12(value: string | null): string | null {
   if (!value) return null;

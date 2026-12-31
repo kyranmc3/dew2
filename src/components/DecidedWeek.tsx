@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { backupTag, checkedOn, dayLabel, googleCalendarUrl, priceText, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
+import { backupTag, checkedOn, customDaysLabel, dayLabel, googleCalendarUrl, priceText, shortDate, timeText, weekLabel, weekRange } from "@/lib/weeks/format";
 import { hasPassed, isLocked, planIds, setBooking, toReview } from "@/lib/weeks/state";
 import type { WeekEvent, WeekInfo, WeekState } from "@/lib/weeks/types";
 import { AvailabilityTag, BookingTag, ExternalLink, Poster, Tag } from "./parts";
@@ -30,6 +30,7 @@ export default function DecidedWeek({ week, events, state, readOnly, actions, to
         <div>
           <h1 className="page-title" style={{ fontSize: 40 }}>{weekLabel(week.start)}</h1>
           <div className="muted" id="week-dates">{weekRange(week.start)}</div>
+          {state.customDays && <div className="small muted" id="custom-days">{customDaysLabel(state.customDays)}</div>}
         </div>
         {!readOnly && (
           <button type="button" className="btn" id="change-answers" onClick={actions.edit}>

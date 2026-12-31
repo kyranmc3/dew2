@@ -7,7 +7,8 @@ import { Poster, Tag } from "./parts";
 type Props = { week: WeekInfo; events: WeekEvent[]; state: WeekState; today: string };
 
 export default function WeekRow({ week, events, state, today }: Props) {
-  const status = weekStatus(week.start, today, week.isReady && events.length > 0, state);
+  // Custom days can leave a week empty, and it has to open so they can be changed back.
+  const status = weekStatus(week.start, today, week.isReady && (events.length > 0 || !!state.customDays), state);
   const rowId = `week-${week.start}`;
   const href = `/weeks/${week.start}`;
   const title = (
@@ -85,10 +86,10 @@ export default function WeekRow({ week, events, state, today }: Props) {
       {title}
       <div className="c-status"><Tag kind="soft">To review</Tag></div>
       <div className="c-plan" style={{ fontWeight: 800 }}>
-        {answered ? `${answered} of ${total} answered` : `${total} option${total === 1 ? "" : "s"} to go through`}
+        {!events.length ? "Nothing is listed on these days" : answered ? `${answered} of ${total} answered` : `${total} option${total === 1 ? "" : "s"} to go through`}
       </div>
       <div className="c-next" style={{ fontWeight: 800, color: "var(--accent)" }}>
-        {answered ? "Continue review →" : "Start review →"}
+        {!events.length ? "Open week →" : answered ? "Continue review →" : "Start review →"}
       </div>
     </Link>
   );

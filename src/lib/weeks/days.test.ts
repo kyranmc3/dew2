@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_WEEKDAYS, merge, preferencesChanged, restrict, settleDays, weekDates, weekDays, weekView } from "./days.ts";
+import { DEFAULT_WEEKDAYS, merge, preferencesChanged, restrict, setCustomDays, settleDays, weekDates, weekDays, weekView } from "./days.ts";
+import { customDaysLabel } from "./format.ts";
+import { diffStates, resetWeek } from "./state.ts";
 import { EMPTY_STATE, type WeekState } from "./types.ts";
 
 const state = (over: Partial<WeekState> = {}): WeekState => ({ ...EMPTY_STATE, ...over });
@@ -84,4 +86,85 @@ test("weekView shows the week's days and keeps a moved commitment on screen", ()
   const open = weekView(MON, events, state({ answers: { b: "yes" }, ranking: ["b"] }), WED_THU_FRI, "2026-11-02");
   assert.deepEqual(open.events.map((e) => e.id), ["a"]);
   assert.deepEqual(open.state.answers, {});
+});
+
+const NOV = "2026-11-02";
+const FRI_SAT = ["2026-12-11", "2026-12-12"];
+
+test("a week with its own days ignores Settings", () => {
+  const custom = setCustomDays(MON, DEFAULT_WEEKDAYS, state(), NOV, TUE_THU, FRI_SAT);
+  assert.deepEqual(custom, state({ customDays: FRI_SAT }));
+  assert.deepEqual(weekDays(MON, DEFAULT_WEEKDAYS, custom, NOV, []), FRI_SAT);
+  assert.deepEqual(weekDays(MON, WED_THU_FRI, custom, NOV, []), FRI_SAT);
+});
+
+test("picking the same days as Settings, or going back, follows Settings again", () => {
+  const custom = state({ customDays: FRI_SAT });
+  assert.equal(setCustomDays(MON, DEFAULT_WEEKDAYS, custom, NOV, FRI_SAT, [...TUE_THU].reverse()).customDays, null);
+  const back = setCustomDays(MON, DEFAULT_WEEKDAYS, custom, NOV, FRI_SAT, null);
+  assert.deepEqual(back, state());
+  assert.deepEqual(weekDays(MON, WED_THU_FRI, back, NOV, []), WED_FRI);
+});
+
+test("changing a saved week's days keeps its plan, ranks and bookings", () => {
+  const saved = state({
+    answers: { a: "yes", b: "yes", c: "maybe", d: "no" },
+    ranking: ["b", "a"],
+    plan: { b: { booking: "booked" }, a: { booking: "waitlist" } },
+    saved: true,
+    days: TUE_THU,
+  });
+  const custom = setCustomDays(MON, DEFAULT_WEEKDAYS, saved, NOV, TUE_THU, FRI_SAT);
+  assert.deepEqual(custom, { ...saved, days: FRI_SAT, customDays: FRI_SAT });
+  assert.equal(preferencesChanged(MON, DEFAULT_WEEKDAYS, custom, NOV), false);
+  assert.equal(preferencesChanged(MON, WED_THU_FRI, custom, NOV), false);
+  assert.deepEqual(setCustomDays(MON, DEFAULT_WEEKDAYS, custom, NOV, FRI_SAT, null), saved);
+  // Only the week's own row is written.
+  const changes = diffStates(saved, custom);
+  assert.deepEqual(changes, { planDeletes: [], responseDeletes: [], responseUpserts: [], planUpserts: [], week: { is_saved: true, is_skipped: false, days: FRI_SAT, custom_days: FRI_SAT } });
+});
+
+test("a commitment on a removed day stays on a saved plan, and is hidden but kept before saving", () => {
+  const events = [
+    { id: "a", date: "2026-12-08" },
+    { id: "b", date: "2026-12-11" },
+    { id: "c", date: "2026-12-08" },
+  ];
+  const saved = weekView(MON, events, setCustomDays(MON, DEFAULT_WEEKDAYS, decided, NOV, TUE_THU, FRI_SAT), DEFAULT_WEEKDAYS, NOV);
+  assert.deepEqual(saved.days, ["2026-12-08", ...FRI_SAT]);
+  assert.deepEqual(saved.pickedDays, FRI_SAT);
+  // Nothing else on the removed day comes up for review.
+  assert.deepEqual(saved.events.map((e) => e.id), ["a", "b"]);
+  assert.deepEqual(saved.state.plan, decided.plan);
+  const open = setCustomDays(MON, DEFAULT_WEEKDAYS, { ...decided, saved: false, days: null }, NOV, TUE_THU, FRI_SAT);
+  assert.deepEqual(open.plan, decided.plan);
+  assert.deepEqual(weekView(MON, events, open, DEFAULT_WEEKDAYS, NOV).state.plan, {});
+});
+
+test("days that have passed stay when a week's days change", () => {
+  // Wednesday, so Tuesday has passed.
+  const custom = setCustomDays(MON, DEFAULT_WEEKDAYS, state(), "2026-12-09", TUE_THU, ["2026-12-07", ...FRI_SAT]);
+  assert.deepEqual(custom.customDays, ["2026-12-08", ...FRI_SAT]);
+  assert.deepEqual(weekDays(MON, DEFAULT_WEEKDAYS, custom, "2026-12-09", []), ["2026-12-08", ...FRI_SAT]);
+  // Still there later in the week, and after going back to Settings.
+  assert.deepEqual(weekDays(MON, DEFAULT_WEEKDAYS, custom, "2026-12-12", []), ["2026-12-08", ...FRI_SAT]);
+  const back = setCustomDays(MON, WED_THU_FRI, custom, "2026-12-09", ["2026-12-08", ...FRI_SAT], null);
+  assert.equal(back.customDays, null);
+  assert.deepEqual(weekDays(MON, WED_THU_FRI, back, "2026-12-11", []), ["2026-12-08", ...WED_FRI]);
+});
+
+test("reset, skipping and un-skipping keep a week's own days", () => {
+  const custom = setCustomDays(MON, DEFAULT_WEEKDAYS, decided, NOV, TUE_THU, FRI_SAT);
+  const reset = settleDays(custom, resetWeek(custom, [{ id: "a", date: "2026-12-08" }], NOV), FRI_SAT, NOV);
+  assert.deepEqual(reset, state({ customDays: FRI_SAT }));
+  const skipped = settleDays(reset, { ...reset, skipped: true }, FRI_SAT, NOV);
+  assert.deepEqual(settleDays(skipped, { ...skipped, skipped: false }, FRI_SAT, NOV), reset);
+});
+
+test("customDaysLabel", () => {
+  assert.equal(customDaysLabel(["2026-12-10", "2026-12-11", "2026-12-12"]), "Thu to Sat only");
+  assert.equal(customDaysLabel(FRI_SAT), "Fri and Sat only");
+  assert.equal(customDaysLabel(["2026-12-07", "2026-12-09", "2026-12-13"]), "Mon, Wed and Sun only");
+  assert.equal(customDaysLabel(["2026-12-10"]), "Thu only");
+  assert.equal(customDaysLabel(weekDates(MON)), "Every day");
 });

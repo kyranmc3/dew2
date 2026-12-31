@@ -2,18 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import DayPills from "@/components/DayPills";
 import { createClient } from "@/lib/supabase/client";
-
-// Weekdays are numbered as in getUTCDay, so 0 is Sunday.
-const DAYS = [
-  { n: 1, short: "M", full: "Monday" },
-  { n: 2, short: "T", full: "Tuesday" },
-  { n: 3, short: "W", full: "Wednesday" },
-  { n: 4, short: "Th", full: "Thursday" },
-  { n: 5, short: "F", full: "Friday" },
-  { n: 6, short: "Sa", full: "Saturday" },
-  { n: 0, short: "Su", full: "Sunday" },
-];
 
 const same = (a: number[], b: number[]) => [...a].sort().join() === [...b].sort().join();
 
@@ -66,19 +56,8 @@ export default function DaysForm({ userId, initial, appliesFrom, keepCurrentWeek
 
   return (
     <>
-      <ul className="pills" aria-label="Days">
-        {DAYS.map((d) => {
-          const on = days.includes(d.n);
-          return (
-            <li key={d.n} className={on ? "on" : ""}>
-              <button type="button" aria-pressed={on} aria-label={d.full} onClick={() => toggle(d.n)}>
-                {d.short}
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="small muted" style={{ margin: 0 }}>Weeks with a plan keep their days.</p>
+      <DayPills selected={days} onToggle={toggle} />
+      <p className="small muted" style={{ margin: 0 }}>Weeks with a plan or custom days keep their days.</p>
       {!same(days, saved) && (
         <button type="button" className="btn" id="save-days" disabled={busy} onClick={save} style={{ width: "fit-content" }}>
           Save

@@ -36,7 +36,8 @@ export type WeekState = {
   plan: Record<string, { booking: Booking }>;
   saved: boolean;
   skipped: boolean;
-  days: string[] | null; // kept from when the week was settled, or null to follow Settings
+  days: string[] | null; // kept from when the week was settled, or null to follow customDays or Settings
+  customDays: string[] | null; // picked for this week only, or null to follow Settings
 };
 
-export const EMPTY_STATE: WeekState = { answers: {}, ranking: [], plan: {}, saved: false, skipped: false, days: null };
+export const EMPTY_STATE: WeekState = { answers: {}, ranking: [], plan: {}, saved: false, skipped: false, days: null, customDays: null };
