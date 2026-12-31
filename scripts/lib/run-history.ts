@@ -1,24 +1,8 @@
 // Records each run, and decides whether it went well and whether Kyran should hear about it.
 
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Result, Run, ScheduledRun } from "../../src/lib/automations/schedule.ts";
 import type { Memory } from "./import-plan.ts";
-import type { ScheduledRun } from "./run-schedule.ts";
-
-export type Result = "succeeded" | "needs_attention" | "failed";
-export type Run = {
-  id: number;
-  source: string;
-  run_date: string;
-  started_at: string;
-  finished_at: string | null;
-  result: Result | null; // null if it stopped before finishing
-  found: number | null;
-  alerted: boolean;
-  kind: "monthly" | "weekly" | null; // null for daily runs and runs started by hand
-  target_month: string | null;
-  attempt: number | null;
-  details: { isLow?: boolean; isBlocked?: boolean; months?: Record<string, number> };
-};
 
 const daysBefore = (date: string, days: number) => new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10);
 

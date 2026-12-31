@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { dueToday, nextMonth, type Run, type ScheduledRun } from "../../src/lib/automations/schedule.ts";
 import type { Memory } from "./import-plan.ts";
-import type { Run } from "./run-history.ts";
-import { countByMonth, dueToday, isShortList, judge, nextMonth, type ScheduledRun } from "./run-schedule.ts";
+import { countByMonth, isShortList, judge } from "./run-schedule.ts";
 
 const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 30, alerted: false, kind: "weekly", target_month: null, attempt: null, details: {}, ...changes });
 const february = "2027-02-01";

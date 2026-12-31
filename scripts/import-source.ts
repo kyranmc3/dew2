@@ -10,6 +10,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { appendFileSync } from "node:fs";
+import { ATTEMPTS, dueToday, ENOUGH, type Run, type ScheduledRun } from "../src/lib/automations/schedule.ts";
 import { todayInNewYork } from "../src/lib/weeks/format.ts";
 import { babys, readBabys } from "./lib/babys.ts";
 import { blackLinkup, readBlackLinkup } from "./lib/black-linkup.ts";
@@ -18,29 +19,28 @@ import { lecturesOnTap, readLecturesOnTap } from "./lib/lectures-on-tap.ts";
 import { DATA_SOURCE_ID, fetchPages, getPage, notion, requireEnv } from "./lib/notion-api.ts";
 import { weekDays, windowMondays } from "./lib/notion-events.ts";
 import { readRecessGrove, recessGrove } from "./lib/recess-grove.ts";
-import { blockedForDays, blockedToday, finishRun, isLowCount, isPublicLog, readHistory, readMemory, saveMemory, shouldAlert, startRun, succeededToday, triggeredBy, type Run } from "./lib/run-history.ts";
-import { ATTEMPTS, countByMonth, dueToday, isShortList, judge, type Gap, type Outcome, type ScheduledRun } from "./lib/run-schedule.ts";
+import { blockedForDays, blockedToday, finishRun, isLowCount, isPublicLog, readHistory, readMemory, saveMemory, shouldAlert, startRun, succeededToday, triggeredBy } from "./lib/run-history.ts";
+import { countByMonth, isShortList, judge, type Gap, type Outcome } from "./lib/run-schedule.ts";
 import { readTheMoth, theMoth } from "./lib/the-moth.ts";
 
 const today = todayInNewYork();
 const windowEnd = weekDays(windowMondays(today).at(-1)!).at(-1)!;
 
 type Read = { listings: Listing[]; checkedOn?: Map<string, string>; blockedBy?: string | null; opened?: number; gaps?: Gap[] };
-type Source = { info: SourceInfo; last: string | null; enough?: number; read: (context: { memory: Memory[]; history: Run[] }) => Promise<Read> };
+type Source = { info: SourceInfo; last: string | null; read: (context: { memory: Memory[]; history: Run[] }) => Promise<Read> };
 const SOURCES: Record<string, Source> = {
   // Its dates further out are often wrong by a year, so it stops at the end of dew's window.
   "black-linkup": { info: blackLinkup, last: windowEnd, read: async () => ({ listings: await readBlackLinkup(today, windowEnd) }) },
   "babys-all-right": { info: babys, last: null, read: ({ memory, history }) => readBabys({ memory, today, windowEnd, openPages: !blockedToday(history, today) }) },
-  // `enough` is how many events next month needs before dew stops looking for it. It's about
-  // half of a usual month.
-  "lectures-on-tap": { info: lecturesOnTap, last: null, enough: 10, read: ({ memory }) => readLecturesOnTap({ memory, today }) },
-  "the-moth": { info: theMoth, last: null, enough: 3, read: ({ memory }) => readTheMoth({ memory, today }) },
-  "recess-grove": { info: recessGrove, last: null, enough: 20, read: async () => ({ listings: await readRecessGrove(today) }) },
+  "lectures-on-tap": { info: lecturesOnTap, last: null, read: ({ memory }) => readLecturesOnTap({ memory, today }) },
+  "the-moth": { info: theMoth, last: null, read: ({ memory }) => readTheMoth({ memory, today }) },
+  "recess-grove": { info: recessGrove, last: null, read: async () => ({ listings: await readRecessGrove(today) }) },
 };
 
 const source = SOURCES[process.argv[2]];
 if (!source) throw new Error(`Pass a source: ${Object.keys(SOURCES).join(", ")}`);
-const { info, enough } = source;
+const { info } = source;
+const enough = ENOUGH[info.name];
 const write = process.argv.includes("--write");
 
 const say = (line: string) => {
