@@ -19,7 +19,7 @@ import { lecturesOnTap, readLecturesOnTap } from "./lib/lectures-on-tap.ts";
 import { DATA_SOURCE_ID, fetchPages, getPage, notion, requireEnv } from "./lib/notion-api.ts";
 import { weekDays, windowMondays } from "./lib/notion-events.ts";
 import { readRecessGrove, recessGrove } from "./lib/recess-grove.ts";
-import { blockedForDays, blockedToday, finishRun, isLowCount, isPublicLog, readHistory, readMemory, saveMemory, shouldAlert, startRun, succeededToday, triggeredBy } from "./lib/run-history.ts";
+import { blockedToday, finishRun, isLowCount, isPublicLog, readHistory, readMemory, saveMemory, shouldAlert, startRun, triggeredBy } from "./lib/run-history.ts";
 import { countByMonth, isShortList, judge, type Gap, type Outcome } from "./lib/run-schedule.ts";
 import { readTheMoth, theMoth } from "./lib/the-moth.ts";
 
@@ -132,19 +132,18 @@ const supabase = createClient(requireEnv("NEXT_PUBLIC_SUPABASE_URL"), requireEnv
 const history = await readHistory(supabase, info.name);
 
 const isIfNeeded = process.argv.includes("--if-needed");
-const scheduled: ScheduledRun | null = enough && isIfNeeded ? dueToday(history, today, enough) : null;
+const scheduled: ScheduledRun | null = isIfNeeded ? dueToday(history, today, enough) : null;
 
 // The result, and whether to send an alert.
 function review(outcome: Outcome, flaggedCommitments: number) {
   const trigger = triggeredBy();
   const hasFlaggedCommitment = flaggedCommitments > 0;
   if (scheduled) {
-    const { alerted, ...verdict } = judge(scheduled, outcome, history, enough!);
-    return { ...verdict, alerted: alerted || hasFlaggedCommitment, isStuck: false };
+    const { alerted, ...verdict } = judge(scheduled, outcome, history, today, enough);
+    return { ...verdict, alerted: alerted || hasFlaggedCommitment };
   }
-  const isStuck = !!outcome.isBlocked && (!!enough || blockedForDays(history, today));
-  const result = outcome.hasFailed ? ("failed" as const) : outcome.isLow || isStuck ? ("needs_attention" as const) : ("succeeded" as const);
-  return { result, isEnough: null, alerted: shouldAlert({ result, hasFlaggedCommitment, trigger, history, today }), isStuck };
+  const result = outcome.hasFailed ? ("failed" as const) : outcome.isLow || outcome.isBlocked ? ("needs_attention" as const) : ("succeeded" as const);
+  return { result, isEnough: null, alerted: shouldAlert({ result, hasFlaggedCommitment, trigger, history, today }) };
 }
 
 const monthName = (date: string) => new Date(date).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
@@ -160,23 +159,20 @@ if (!write) {
   const { counts, details } = await run(supabase, history);
   console.log(JSON.stringify({ ...counts, ...details }, null, 2));
   console.log("Preview only. Nothing was changed. Add --write to save.");
-} else if (isIfNeeded && !enough && succeededToday(history, today)) {
-  say(`${info.name}: already succeeded today, so it was skipped.`);
-} else if (isIfNeeded && enough && !scheduled) {
+} else if (isIfNeeded && !scheduled) {
   say(`${info.name}: not due today, so it was skipped.`);
 } else {
   const id = await startRun(supabase, info.name, today, scheduled);
   try {
     const { counts, details, flaggedPages } = await run(supabase, history);
     const committed = await commitmentsAmong(supabase, flaggedPages);
-    const { result, isEnough, alerted, isStuck } = review(details, committed);
+    const { result, isEnough, alerted } = review(details, committed);
     await finishRun(supabase, id, { result, alerted, ...counts, details: { ...details, ...(isEnough === null ? {} : { isEnough }), flaggedCommitments: committed } });
     say(`${info.name}: ${result.replace("_", " ")}. ${counts.found} found, ${counts.added} added, ${counts.updated} updated, ${counts.flagged} flagged.`);
     describeAttempt(isEnough, scheduled?.target_month ? (details.months?.[scheduled.target_month.slice(0, 7)] ?? 0) : null);
     if (!isPublicLog()) for (const line of [...details.added.map((a) => `Added: ${a}`), ...details.updated.map((u) => `Updated: ${u}`), ...details.flagged.map((f) => `Flagged: ${f}`), ...details.kept.map((k) => `Kept: ${k}`)]) console.log(line);
     if (details.isLow) say(enough ? "Fewer than half of the events dew expected are still listed." : "It found less than half as many events as usual.");
-    if (details.isBlocked && enough) say("The site stopped serving event pages partway, so some details are missing.");
-    else if (isStuck) say("Its event pages have been blocked for three days.");
+    if (details.isBlocked) say("The site stopped serving event pages partway, so some details are missing.");
     // GitHub emails when a job fails, so failing on purpose is how alerts are sent.
     if (alerted) {
       say("Something needs a look. The details are in the run history.");
@@ -189,6 +185,6 @@ if (!write) {
     say(`${info.name}: failed. ${message}`);
     describeAttempt(false, null);
     if (alerted) process.exitCode = 1;
-    else if (!scheduled) say("The next scheduled run will try again.");
+    else if (scheduled?.kind === "weekly") say("It will try again tomorrow.");
   }
 }

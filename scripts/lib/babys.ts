@@ -105,21 +105,21 @@ export const isWaitingRoom = (html: string) => /you(?:'|’|&#0?39;|&rsquo;)re i
 
 const RECHECK_DAYS = 3;
 // The site showed a block after about 38 pages in a row, so this stays well under that. Shows
-// left over are still added from the calendar, and get their details over the next days.
+// left over are still added from the calendar, and get their details in the next runs.
 const PAGES_PER_RUN = 25;
 const daysBefore = (date: string, days: number) => new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10);
 
-// New shows first, then a third of the ones in dew's window, starting with those checked
-// longest ago. That gets round to each show about every three days.
+// New shows first, then the ones in dew's window that were checked longest ago. With weekly
+// runs, that gets round to each show about every two weeks.
 export function pagesToOpen(listings: Listing[], memory: Memory[], today: string, windowEnd: string): Listing[] {
   const checkedOn = new Map(memory.map((m) => [m.source_key, m.page_checked_on]));
   const byDate = [...listings].sort((a, b) => a.date.localeCompare(b.date));
   const unopened = byDate.filter((l) => !checkedOn.get(l.key));
-  const inWindow = byDate.filter((l) => l.date <= windowEnd);
-  const due = inWindow
+  const due = byDate
+    .filter((l) => l.date <= windowEnd)
     .filter((l) => checkedOn.get(l.key) && checkedOn.get(l.key)! <= daysBefore(today, RECHECK_DAYS))
     .sort((a, b) => checkedOn.get(a.key)!.localeCompare(checkedOn.get(b.key)!));
-  return [...unopened, ...due.slice(0, Math.ceil(inWindow.length / RECHECK_DAYS))].slice(0, PAGES_PER_RUN);
+  return [...unopened, ...due].slice(0, PAGES_PER_RUN);
 }
 
 type Get = (url: string, referer?: string) => Promise<{ status: number; body: string }>;

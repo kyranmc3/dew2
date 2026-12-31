@@ -50,8 +50,8 @@ const remember = (id: number, checked: string | null): Memory => newMemory({ ...
 test("new shows are opened first, then the ones checked longest ago", () => {
   const listings = readCalendar([1, 2, 3, 4, 5, 6].map((n) => card(n, `Show ${n}`, `January ${10 + n} 2027`)).join("") + card(9, "Far off", "April 1 2027")).listings;
   const memory = [remember(1, "2027-01-04"), remember(2, "2027-01-01"), remember(3, "2026-12-30"), remember(4, "2027-01-02"), remember(5, "2027-01-05"), remember(6, null)];
-  // Six shows in the window means two rechecks a day.
-  assert.deepEqual(pagesToOpen(listings, memory, "2027-01-05", "2027-03-07").map((l) => l.key), ["6", "9", "3", "2"]);
+  // 1 and 5 were checked in the last three days.
+  assert.deepEqual(pagesToOpen(listings, memory, "2027-01-05", "2027-03-07").map((l) => l.key), ["6", "9", "3", "2", "4"]);
 });
 
 test("a run opens at most 25 pages", () => {

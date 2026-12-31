@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Run } from "../../src/lib/automations/schedule.ts";
 import type { Memory } from "./import-plan.ts";
-import { blockedForDays, blockedToday, isLowCount, saveMemory, shouldAlert, succeededToday } from "./run-history.ts";
+import { blockedToday, isLowCount, saveMemory, shouldAlert } from "./run-history.ts";
 
 const today = "2027-01-12";
 const run = (run_date: string, changes: Partial<Run> = {}): Run => ({ id: 1, source: "x", run_date, started_at: "", finished_at: "", result: "succeeded", found: 100, alerted: false, kind: null, target_month: null, attempt: null, details: {}, ...changes });
@@ -15,10 +15,11 @@ test("a count under half of the last good run is low", () => {
   assert.equal(isLowCount(1, [], today), false);
 });
 
-test("low and failed runs don't lower the bar, until a week has passed", () => {
+test("low and failed runs don't lower the bar, until two weekly checks have passed", () => {
   const history = [run("2027-01-11", low), run("2027-01-10", { result: "failed", found: null }), run("2027-01-09")];
   assert.equal(isLowCount(40, history, today), true);
-  assert.equal(isLowCount(40, history, "2027-01-17"), false);
+  assert.equal(isLowCount(40, history, "2027-01-23"), true);
+  assert.equal(isLowCount(40, history, "2027-01-24"), false);
   assert.equal(isLowCount(40, [run("2027-01-11", { result: "needs_attention", details: { isBlocked: true } })], today), true);
 });
 
@@ -46,10 +47,7 @@ test("a low count alerts right away, once a day", () => {
 test("blocked pages count by day", () => {
   const blocked = (date: string) => run(date, { details: { isBlocked: true } });
   assert.equal(blockedToday([blocked(today)], today), true);
-  assert.equal(blockedForDays([blocked("2027-01-11"), blocked("2027-01-10")], today), true);
-  assert.equal(blockedForDays([blocked("2027-01-11"), run("2027-01-10")], today), false);
-  assert.equal(succeededToday([run("2027-01-11")], today), false);
-  assert.equal(succeededToday([run(today)], today), true);
+  assert.equal(blockedToday([blocked("2027-01-11")], today), false);
 });
 
 test("events saved together all have the same columns", async () => {
