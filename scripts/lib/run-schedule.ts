@@ -1,7 +1,7 @@
-// Decides whether a run of one of the monthly sources went well enough. When they run is in
+// Decides whether a scheduled run went well enough. When they run is in
 // src/lib/automations/schedule.ts.
 
-import { ATTEMPTS, hasEnough, isDone, type Result, type Run, type ScheduledRun } from "../../src/lib/automations/schedule.ts";
+import { ATTEMPTS, hasEnough, isDone, thisWeek, WEEKLY_TRIES, type Result, type Run, type ScheduledRun } from "../../src/lib/automations/schedule.ts";
 import type { Memory } from "./import-plan.ts";
 
 export type Gap = { from: string; to: string }; // dates a source didn't show, both included
@@ -12,7 +12,7 @@ export function countByMonth(dates: string[]): Record<string, number> {
   return counts;
 }
 
-// These sources shrink through the month, so a count can't be compared with the last run's.
+// Monthly sources shrink through the month, so a count can't be compared with the last run's.
 // Instead, at least half of the events dew already expects should still be listed.
 const FEWEST_TO_JUDGE = 4;
 export function isShortList(listedKeys: Set<string>, memory: Memory[], gaps: Gap[], history: Run[], today: string): boolean {
@@ -27,17 +27,16 @@ export function isShortList(listedKeys: Set<string>, memory: Memory[], gaps: Gap
 
 export type Outcome = { months?: Record<string, number>; isLow?: boolean; isBlocked?: boolean; hasFailed?: boolean };
 
-// A monthly try only sends an alert once it's the last one. A failed weekly check waits to
-// see whether the next one fails too.
-export function judge(run: ScheduledRun, outcome: Outcome, history: Run[], enough: number): { result: Result; isEnough: boolean | null; alerted: boolean } {
+// A failed try only sends an alert once it's the last one for its month or week.
+export function judge(run: ScheduledRun, outcome: Outcome, history: Run[], today: string, enough: number | undefined): { result: Result; isEnough: boolean | null; alerted: boolean } {
   const hasFailed = !!(outcome.hasFailed || outcome.isBlocked);
   if (run.kind === "monthly") {
-    const isEnough = !hasFailed && hasEnough(outcome.months, run.target_month, enough);
+    const isEnough = !hasFailed && hasEnough(outcome.months, run.target_month, enough!);
     const isLast = run.attempt >= ATTEMPTS;
     const needsAttention = outcome.isLow || (!isEnough && isLast);
     return { result: hasFailed ? "failed" : needsAttention ? "needs_attention" : "succeeded", isEnough, alerted: isEnough ? !!outcome.isLow : isLast };
   }
   if (!hasFailed) return { result: outcome.isLow ? "needs_attention" : "succeeded", isEnough: null, alerted: !!outcome.isLow };
-  const before = history.find((r) => r.kind);
-  return { result: "failed", isEnough: null, alerted: !!before && !isDone(before) };
+  const isSunday = new Date(today).getUTCDay() === 0; // no days left to try again this week
+  return { result: "failed", isEnough: null, alerted: isSunday || thisWeek(history, today).length + 1 >= WEEKLY_TRIES };
 }

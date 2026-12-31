@@ -31,10 +31,9 @@ export function runStatus(run: FullRun, now: Date): Status {
 
 // The latest day that a run was due and never started. Takes the newest run first.
 function missedRun(source: string, history: Run[], today: string): { day: string; type: string } | null {
-  const enough = ENOUGH[source];
   for (let day = plusDays(today, -1); day > history[0].run_date; day = plusDays(day, -1)) {
-    const run = enough ? dueToday(history, day, enough) : null;
-    if (!enough || run) return { day, type: typeName(run) };
+    const run = source === SYNC ? null : dueToday(history, day, ENOUGH[source]);
+    if (source === SYNC || run) return { day, type: typeName(run) };
   }
   return null;
 }
@@ -58,7 +57,7 @@ function describeRun(run: FullRun, now: Date): string {
     const found = `${run.details.months?.[run.target_month!.slice(0, 7)] ?? 0} found for ${monthName(run.target_month!)}`;
     return run.result === "needs_attention" ? `Only ${found}, after ${ATTEMPTS} attempts` : `${found} so far`;
   }
-  if (run.result === "needs_attention" && run.details.isBlocked) return "The site keeps blocking its event pages";
+  if (run.result === "needs_attention" && run.details.isBlocked) return "The site blocked some event pages";
   const changes = counts(run);
   if (run.flagged) changes.push([run.flagged, "flagged"]);
   return changes.map(([n, label]) => `${n} ${label}`).join(", ") || "No changes";
@@ -88,16 +87,17 @@ function startText(day: string, today: string, now: Date): string {
 }
 
 export function nextRun(source: string, history: Run[], today: string, now: Date): { type: string; when: string } {
-  const enough = ENOUGH[source];
-  if (!enough) {
+  if (source === SYNC) {
     const latest = history.find((r) => r.run_date === today);
     const isFinished = history.some((r) => r.run_date === today && (r.result === "succeeded" || isRunning(r, now)));
     // After a failure, only the day's second start tries again.
     const canRetry = !latest || Date.parse(latest.started_at) < Date.parse(`${today}T${STARTS.at(-1)}:00Z`);
     return { type: typeName(null), when: startText(!isFinished && canRetry ? today : plusDays(today, 1), today, now) };
   }
+  // A run that's still going is expected to work.
+  const expected = history.map((r) => (isRunning(r, now) ? { ...r, result: "succeeded" as const } : r));
   for (let day = today; ; day = plusDays(day, 1)) {
-    const run = dueToday(history, day, enough);
+    const run = dueToday(expected, day, ENOUGH[source]);
     if (run) return { type: typeName(run), when: startText(day, today, now) };
   }
 }

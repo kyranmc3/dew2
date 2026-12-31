@@ -6,18 +6,17 @@ import type { Memory } from "./import-plan.ts";
 
 const daysBefore = (date: string, days: number) => new Date(Date.parse(date) - days * 86400000).toISOString().slice(0, 10);
 
-// Fewer than half of the last good run. After a week of low counts there's no recent good
-// run to compare with, so a real drop is accepted instead of raising alerts forever.
+// Fewer than half of the last good run. After two low weekly checks there's no recent good run
+// to compare with, so a real drop is accepted instead of raising alerts forever.
 export function isLowCount(found: number, history: Run[], today: string): boolean {
-  const good = history.find((r) => r.found !== null && r.run_date >= daysBefore(today, 7) && (r.result === "succeeded" || (r.result === "needs_attention" && !r.details.isLow)));
+  const good = history.find((r) => r.found !== null && r.run_date >= daysBefore(today, 14) && (r.result === "succeeded" || (r.result === "needs_attention" && !r.details.isLow)));
   return !!good && found < good.found! / 2;
 }
 
-const wasBlocked = (history: Run[], date: string) => history.some((r) => r.run_date === date && r.details.isBlocked);
-export const blockedToday = (history: Run[], today: string) => wasBlocked(history, today);
-export const blockedForDays = (history: Run[], today: string) => wasBlocked(history, daysBefore(today, 1)) && wasBlocked(history, daysBefore(today, 2));
+export const blockedToday = (history: Run[], today: string) => history.some((r) => r.run_date === today && r.details.isBlocked);
 
-// History is newest first and doesn't include the run being decided.
+// For the daily sync and runs started by hand. Scheduled checks have their own rules, in
+// run-schedule.ts. History is newest first and doesn't include the run being decided.
 export function shouldAlert({ result, hasFlaggedCommitment, trigger, history, today }: { result: Result; hasFlaggedCommitment: boolean; trigger: "schedule" | "manual"; history: Run[]; today: string }): boolean {
   if (hasFlaggedCommitment) return true;
   if (result === "succeeded" || (trigger === "schedule" && history.some((r) => r.run_date === today && r.alerted))) return false;
@@ -25,8 +24,6 @@ export function shouldAlert({ result, hasFlaggedCommitment, trigger, history, to
   // One failure can be a blip, so wait for the next try before sending an email.
   return history.length > 0 && (history[0].result === "failed" || history[0].result === null);
 }
-
-export const succeededToday = (history: Run[], today: string) => history.some((r) => r.run_date === today && r.result === "succeeded");
 
 export const triggeredBy = () => (process.env.GITHUB_EVENT_NAME === "schedule" ? "schedule" : "manual") as "schedule" | "manual";
 

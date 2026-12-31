@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { nextRun, runStatus, summarize, whenText, type Automation, type FullRun } from "./status.ts";
 
-const DAILY = "Black Link Up", LECTURES = "Lectures on Tap", SYNC = "Notion to dew";
+const BLACK_LINK_UP = "Black Link Up", LECTURES = "Lectures on Tap", SYNC = "Notion to dew", DAILY = SYNC;
 const run = (run_date: string, changes: Partial<FullRun> = {}): FullRun => ({
-  id: 1, source: DAILY, trigger: "schedule", run_date, started_at: `${run_date}T14:00:00Z`, finished_at: `${run_date}T14:05:00Z`, result: "succeeded",
+  id: 1, source: BLACK_LINK_UP, trigger: "schedule", run_date, started_at: `${run_date}T14:00:00Z`, finished_at: `${run_date}T14:05:00Z`, result: "succeeded",
   found: 30, added: 0, updated: 0, flagged: 0, alerted: false, kind: null, target_month: null, attempt: null, details: {}, ...changes,
 });
 const weekly = (date: string, changes: Partial<FullRun> = {}) => run(date, { source: LECTURES, kind: "weekly", ...changes });
@@ -119,7 +119,7 @@ test("each result is described in a few words", () => {
   assert.equal(result(run("2027-01-20", { result: "failed", details: { isBlocked: true } })), "The site blocked it");
   assert.equal(result(run("2027-01-20", { result: "failed" })), "Stopped with an error");
   assert.equal(result(run("2027-01-20", { result: "needs_attention", details: { isLow: true } })), "Found far fewer events than expected");
-  assert.equal(result(run("2027-01-20", { result: "needs_attention", details: { isBlocked: true } })), "The site keeps blocking its event pages");
+  assert.equal(result(run("2027-01-20", { result: "needs_attention", details: { isBlocked: true } })), "The site blocked some event pages");
 });
 
 test("the last success only shows for Failed and Warning", () => {
@@ -137,4 +137,16 @@ test("last updates say what changed and when, without flagged events", () => {
   assert.equal(updates({ updated: 1, flagged: 3 })?.what, "1 event updated");
   assert.equal(updates({ added: 41, updated: 19 })?.what, "41 events added, 19 updated");
   assert.equal(updates({ source: SYNC, details: { removed: ["A"] } })?.what, "1 event removed");
+});
+
+test("sources without a monthly rule are weekly all month", () => {
+  assert.equal(next(BLACK_LINK_UP, [weekly("2027-01-18")], "2027-01-19"), "Weekly Sync, Monday (Jan 25) at 4:17 AM");
+});
+
+test("a failed weekly sync tries again tomorrow, and a running one is expected to work", () => {
+  const failed = weekly("2027-01-11", { result: "failed" });
+  assert.equal(next(BLACK_LINK_UP, [failed], "2027-01-11"), "Weekly Sync, Tomorrow at 4:17 AM");
+  assert.equal(row(BLACK_LINK_UP, [failed], "2027-01-13").status, "Missed");
+  const running = weekly("2027-01-11", { result: null, finished_at: null });
+  assert.equal(next(BLACK_LINK_UP, [running], "2027-01-11"), "Weekly Sync, Monday (Jan 18) at 4:17 AM");
 });
