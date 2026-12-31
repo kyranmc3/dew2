@@ -42,8 +42,10 @@ export const answerUrl = (appUrl: string, eventId: string, answer: "yes" | "no")
 const esc = (text: string) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const FONT = `font-family:Nunito,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;color:#2A2028;`;
+// Resend's shared address sends links through a click tracker, which some networks block.
+// It delivers through Amazon SES, where ses:no-track leaves a link as it is.
 const button = (href: string, label: string) =>
-  `<td width="50%" style="padding:0 4px;"><a href="${esc(href)}" style="${FONT}display:block;padding:15px 6px;border:1px solid #C9C1B8;border-radius:8px;background:#F6F1E8;font-size:16px;line-height:20px;font-weight:700;text-align:center;text-decoration:none;">${label}</a></td>`;
+  `<td width="50%" style="padding:0 4px;"><a ses:no-track href="${esc(href)}" style="${FONT}display:block;padding:15px 6px;border:1px solid #C9C1B8;border-radius:8px;background:#F6F1E8;font-size:16px;line-height:20px;font-weight:700;text-align:center;text-decoration:none;">${label}</a></td>`;
 
 // Tables and inline styles, because that's what email apps understand. It still reads well
 // with images turned off.
