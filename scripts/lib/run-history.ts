@@ -91,19 +91,20 @@ export async function saveMemory(supabase: SupabaseClient, source: string, memor
     missed_runs: m.missed_runs,
     flag: m.flag,
     page_checked_on: m.page_checked_on,
-    ...(m.missed_runs === 0 ? { last_seen_at: now } : {}),
   });
+  const seenNow = { last_seen_at: now };
   const fail = (error: { message: string } | null) => {
     if (error) throw new Error(`Source details couldn't be saved: ${error.message}`);
   };
   // Known events are saved by id, because their key can change when they're renamed.
   const known = memory.filter((m) => m.id);
   for (let i = 0; i < known.length; i += 10) {
-    const results = await Promise.all(known.slice(i, i + 10).map((m) => supabase.from("source_events").update(row(m)).eq("id", m.id!)));
+    const results = await Promise.all(known.slice(i, i + 10).map((m) => supabase.from("source_events").update({ ...row(m), ...(m.missed_runs === 0 ? seenNow : {}) }).eq("id", m.id!)));
     results.forEach((r) => fail(r.error));
   }
   const fresh = memory.filter((m) => !m.id);
-  for (let i = 0; i < fresh.length; i += 200) fail((await supabase.from("source_events").upsert(fresh.slice(i, i + 200).map(row), { onConflict: "source,source_key" })).error);
+  // Rows saved together need the same columns, because a missing one is saved as null.
+  for (let i = 0; i < fresh.length; i += 200) fail((await supabase.from("source_events").upsert(fresh.slice(i, i + 200).map((m) => ({ ...row(m), ...seenNow })), { onConflict: "source,source_key" })).error);
 }
 
 // This repo's run logs are public, so on GitHub they only get counts. The names go in the
