@@ -5,13 +5,15 @@
 //   npm run sync
 //
 // A poster is only copied when its Notion file changes. Add --recopy-posters to copy
-// them all again, for instance after changing how they're processed.
+// them all again, for instance after changing how they're processed. The daily job adds
+// --if-needed, which skips the sync if it already ran today and nothing was imported since.
 
 import { createClient } from "@supabase/supabase-js";
 import { appendFileSync } from "node:fs";
 import { todayInNewYork } from "../src/lib/weeks/format.ts";
 import { fetchPages, requireEnv } from "./lib/notion-api.ts";
 import { removalProblem, toEventRow, weekDays, windowMondays, type PosterFile } from "./lib/notion-events.ts";
+import { finishRun, isPublicLog, readHistory, shouldAlert, startRun, triggeredBy } from "./lib/run-history.ts";
 import { shrinkPoster } from "./lib/shrink-poster.ts";
 
 const recopyPosters = process.argv.includes("--recopy-posters");
@@ -97,16 +99,50 @@ async function sync() {
   const { error: weekError } = await supabase.from("weeks").upsert(weekRows);
   if (weekError) throw new Error(weekError.message);
 
-  const lines = [
-    `Synced ${first} to ${last}: ${rows.length} events, ${added.length} added, ${removed.length} removed, ${moved.length} moved, ${copied} posters copied.`,
-    `Ready weeks: ${weekRows.filter((w) => w.is_ready).map((w) => w.start_date).join(", ")}`,
-    ...added.map((a) => `Added: ${a}`),
-    ...removed.map((e) => `Removed: ${e.name}`),
-    ...moved.map((m) => `Moved: ${m}`),
-    ...warnings.map((w) => `Warning: ${w}`),
-  ];
-  lines.forEach((line) => console.log(line));
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.map((line) => `- ${line}`).join("\n") + "\n");
+  return {
+    summary: [
+      `Synced ${first} to ${last}: ${rows.length} events, ${added.length} added, ${removed.length} removed, ${moved.length} moved, ${copied} posters copied, ${warnings.length} warnings.`,
+      `Ready weeks: ${weekRows.filter((w) => w.is_ready).map((w) => w.start_date).join(", ")}`,
+    ],
+    counts: { found: rows.length, added: added.length, updated: moved.length, flagged: 0, furthest_date: days.toSorted().at(-1) },
+    details: { added, removed: removed.map((e) => e.name), moved, warnings },
+  };
 }
 
-await sync();
+const SYNC = "Notion to dew";
+const today = todayInNewYork();
+const say = (line: string) => {
+  console.log(line);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `- ${line}\n`);
+};
+
+async function isUpToDate(lastSuccess: string | undefined) {
+  if (!lastSuccess) return false;
+  const { data, error } = await supabase.from("import_runs").select("id").neq("source", SYNC).gte("started_at", lastSuccess).limit(1);
+  if (error) throw new Error(error.message);
+  return data.length === 0;
+}
+
+const history = await readHistory(supabase, SYNC);
+const lastSuccess = history.find((r) => r.run_date === today && r.result === "succeeded")?.started_at;
+if (process.argv.includes("--if-needed") && (await isUpToDate(lastSuccess))) {
+  say("dew is already up to date with Notion, so the sync was skipped.");
+} else {
+  const trigger = triggeredBy();
+  const id = await startRun(supabase, SYNC, today);
+  try {
+    const { summary, counts, details } = await sync();
+    await finishRun(supabase, id, { result: "succeeded", alerted: false, ...counts, details });
+    summary.forEach(say);
+    if (!isPublicLog()) {
+      for (const [label, names] of Object.entries({ Added: details.added, Removed: details.removed, Moved: details.moved, Warning: details.warnings })) names.forEach((name) => console.log(`${label}: ${name}`));
+    }
+  } catch (error) {
+    const message = (error as Error).message;
+    const alerted = shouldAlert({ result: "failed", hasFlaggedCommitment: false, trigger, history, today });
+    await finishRun(supabase, id, { result: "failed", alerted, details: { error: message } });
+    say(`The sync failed. ${message}`);
+    if (alerted) process.exitCode = 1;
+    else say("The next scheduled run will try again.");
+  }
+}

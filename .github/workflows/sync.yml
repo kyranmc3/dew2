@@ -1,8 +1,13 @@
-name: Sync events from Notion
+# Checks the automated sources for new events, then copies Notion to dew. A step only fails
+# when Kyran needs to know, because a failed job is what makes GitHub send an email.
+name: Update events
 
 on:
   schedule:
-    - cron: "0 10 * * *" # around 5 or 6 AM in New York
+    # Twice, because GitHub can start these late or skip them. The second run only does what
+    # hasn't succeeded yet that day.
+    - cron: "17 9 * * *" # 4:17 AM in New York, or 5:17 in summer
+    - cron: "17 15 * * *" # 10:17 AM, or 11:17 in summer
   workflow_dispatch:
 
 permissions:
@@ -12,19 +17,35 @@ concurrency:
   group: sync
   cancel-in-progress: false
 
+env:
+  NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+  SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+  NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+  # A run started by hand always does everything.
+  IF_NEEDED: ${{ github.event_name == 'schedule' && '--if-needed' || '' }}
+
 jobs:
-  sync:
+  update:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm run sync
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
-          NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}
+      - id: install
+        run: npm ci
+      # Each step runs even if the one before it failed.
+      - name: Black Link Up
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 8
+        run: npm run import -- black-linkup --write $IF_NEEDED
+      - name: Baby's All Right
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 10
+        run: npm run import -- babys-all-right --write $IF_NEEDED
+      - name: Notion to dew
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        timeout-minutes: 8
+        run: npm run sync -- $IF_NEEDED

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cleanLink, newPage, planImport, posterUrl, readFeed, SITE, splitTime, splitVenue, toListing, typeFor, type FeedEvent, type Listing } from "./black-linkup.ts";
-import type { NotionPage } from "./notion-events.ts";
+import { posterUrl, readFeed, splitTime, splitVenue, toListing, typeFor, type FeedEvent } from "./black-linkup.ts";
+import { cleanLink } from "./import-plan.ts";
 
 const event: FeedEvent = {
   title: "Poetry Night",
@@ -12,15 +12,6 @@ const event: FeedEvent = {
   description: null,
   imageUrl: "/api/events/image?src=https%3A%2F%2Fimg.example.com%2Fa.jpg",
   ticketUrl: "https://tickets.example.com/e/poetry?utm_source=ig&fbclid=abc&t=series",
-};
-
-// What Notion sends back after a row is created.
-const saved = (l: Listing, id = "11111111-2222-3333-4444-555555555555"): NotionPage => {
-  const echo = (part: { text: { content: string } }) => ({ plain_text: part.text.content });
-  const properties = Object.fromEntries(
-    Object.entries(newPage(l).properties as NotionPage["properties"]).map(([name, p]) => [name, p.title ? { title: p.title.map(echo) } : p.rich_text ? { rich_text: p.rich_text.map(echo) } : p]),
-  );
-  return { id, properties };
 };
 
 test("splitTime handles ranges, late nights, open ends and TBA", () => {
@@ -63,7 +54,7 @@ test("toListing fills what the feed has and notes the rest", () => {
   assert.equal(l.neighborhood, "Bed-Stuy");
   assert.deepEqual(l.notes, ["Address: 271 Malcolm X Blvd."]);
   const door = toListing({ ...event, ticketUrl: null, noAdvancedTicketSales: true, location: "Somewhere New, Queens", description: "1 Main St, Queens, NY 11101. A party." });
-  assert.equal(door.link, SITE);
+  assert.equal(door.link, null);
   assert.equal(door.neighborhood, null);
   assert.equal(door.description, "A party.");
   assert.equal(door.notes[0], "Address: 1 Main St, Queens, NY 11101.");
@@ -79,48 +70,6 @@ test("readFeed stops if the site's format changed", () => {
   assert.throws(() => readFeed({ events: [] }, "NYC", "2027-01-01", "2027-01-31"), /may have changed/);
   assert.throws(() => readFeed([], "NYC", "2027-01-01", "2027-01-31"), /may have changed/);
   assert.throws(() => readFeed([event, { name: "x" }], "NYC", "2027-01-01", "2027-01-31"), /1 of 2/);
-});
-
-test("importing twice changes nothing", () => {
-  const l = toListing(event);
-  const plan = planImport([l], [saved(l)]);
-  assert.deepEqual(plan, { create: [], update: [], unchanged: 1, elsewhere: [], missing: [] });
-});
-
-test("changed facts are updated, but edits made in Notion stay", () => {
-  const before = toListing(event);
-  const page = saved({ ...before, type: "Social", venue: "Poise Cafe", neighborhood: "Bushwick", description: "My note" });
-  const { update } = planImport([toListing({ ...event, time: "8:00 PM – -", description: "Theirs" })], [page]);
-  assert.deepEqual(Object.keys(update[0].properties), ["Start Time"]);
-});
-
-test("an uploaded poster is kept", () => {
-  const l = toListing(event);
-  const page = saved(l);
-  page.properties["Poster or Image"] = { files: [{ file: { url: "https://files.example.com/mine.jpg" } }] };
-  assert.equal(planImport([l], [page]).unchanged, 1);
-});
-
-test("a renamed event is matched by its link, and a dropped one is reported", () => {
-  const l = toListing(event);
-  const renamed = planImport([{ ...l, name: "Poetry Night: Winter" }], [saved(l)]);
-  assert.equal(renamed.create.length, 0);
-  assert.deepEqual(Object.keys(renamed.update[0].properties), ["Name"]);
-  assert.deepEqual(planImport([], [saved(l)]).missing, ["Poetry Night (2027-01-06)"]);
-});
-
-test("a weekly event sharing one link stays one row per date", () => {
-  const l = toListing(event);
-  const plan = planImport([l, { ...l, date: "2027-01-13" }], [saved(l)]);
-  assert.deepEqual(plan.create.map((e) => e.date), ["2027-01-13"]);
-});
-
-test("an event another source already added isn't added again", () => {
-  const l = toListing(event);
-  const page = saved(l);
-  page.properties["Source"] = { select: { name: "The Moth" } };
-  const plan = planImport([l], [page]);
-  assert.equal(plan.create.length, 0);
-  assert.equal(plan.elsewhere.length, 1);
-  assert.deepEqual(plan.missing, []);
+  const mostlyFine = [...Array.from({ length: 30 }, (_, i) => ({ ...event, title: `Night ${i}` })), { name: "x" }, null].slice(0, 31);
+  assert.equal(readFeed(mostlyFine, "NYC", "2027-01-01", "2027-01-31").length, 30);
 });

@@ -1,9 +1,16 @@
-// Turns The Black Linkup's event feed into Activity Database rows.
+// Turns The Black Linkup's event feed into listings.
 
-import { parseTime, toEventRow, type NotionPage } from "./notion-events.ts";
+import { cleanLink, httpUrl, nameKey, simplify, type Listing, type SourceInfo } from "./import-plan.ts";
+import { parseTime } from "./notion-events.ts";
 
 export const SITE = "https://theblacklinkup-events.co/";
-export const SOURCE = "Black Link Up";
+
+export const blackLinkup: SourceInfo = {
+  name: "Black Link Up",
+  fallbackLink: SITE,
+  stableKeys: false, // the feed's ids are spreadsheet row numbers that shift
+  rowKey: (row) => nameKey({ name: row.name, date: row.event_date }),
+};
 
 export type FeedEvent = {
   title: string;
@@ -15,20 +22,6 @@ export type FeedEvent = {
   imageUrl?: string | null;
   ticketUrl?: string | null;
   noAdvancedTicketSales?: boolean;
-};
-
-export type Listing = {
-  name: string;
-  date: string;
-  start: string | null;
-  end: string | null;
-  venue: string | null;
-  neighborhood: string | null;
-  type: string;
-  link: string;
-  description: string | null;
-  poster: string | null;
-  notes: string[];
 };
 
 // The feed's coordinates are often a placeholder in the middle of the borough, so
@@ -60,11 +53,9 @@ const VENUES: Record<string, string[]> = {
   Williamsburg: ["Jolene Sound Room", "LilliStar", "Lillistar Rooftop (Moxy Williamsburg)", "Superior Ingredients", "Unveiled", "Unveiled New York"],
 };
 
-const simplify = (value: string) => value.toLowerCase().replaceAll("&", "and").replace(/[^a-z0-9]+/g, "");
 const NEIGHBORHOODS = new Map(Object.entries(VENUES).flatMap(([area, venues]) => venues.map((v) => [simplify(v), area] as const)));
 
-// The first match wins. These are guesses from the title, so they're only used for new
-// rows or blanks, and never replace a type set in Notion.
+// The first match wins. These are guesses from the title, and a type set in Notion wins.
 const TYPES: [string, RegExp][] = [
   ["Class", /vision board|workshop|\bclass\b/i],
   ["Storytelling", /poetry|poets|open mic|spoken word/i],
@@ -92,22 +83,6 @@ export function splitVenue(value?: string | null): { venue: string | null; addre
 
 export const neighborhoodFor = (venue: string | null) => (venue && NEIGHBORHOODS.get(simplify(venue))) || null;
 
-function httpUrl(value: string | null | undefined, base?: string): URL | null {
-  try {
-    const url = new URL(value ?? "", base);
-    return /^https?:$/.test(url.protocol) ? url : null;
-  } catch {
-    return null;
-  }
-}
-
-export function cleanLink(value?: string | null): string | null {
-  const url = value ? httpUrl(value) : null;
-  if (!url) return null;
-  for (const key of [...url.searchParams.keys()]) if (/^(utm_|utm[A-Z]|fbclid$|igsh$|aff$)/.test(key)) url.searchParams.delete(key);
-  return url.href;
-}
-
 // Most posters go through a resizing proxy, which sometimes fails, so use the original.
 export function posterUrl(value?: string | null): string | null {
   const url = value ? httpUrl(value, SITE) : null;
@@ -122,115 +97,46 @@ export function toListing(event: FeedEvent): Listing {
   // Descriptions often open with the street address, which isn't what they're for.
   const [, opening, rest] = (event.description ?? "").trim().match(/^(\d[^.]*?NY \d{5})\.?\s*([\s\S]*)$/) ?? [null, null, event.description?.trim()];
   const where = opening ?? address;
+  const name = event.title.trim();
   return {
-    name: event.title.trim(),
+    key: nameKey({ name, date: event.date }),
+    name,
     date: event.date,
     start,
     end,
     venue,
     neighborhood: neighborhoodFor(venue),
     type: typeFor(event.title),
-    link: link ?? SITE,
+    featuring: null,
+    price: null,
+    availability: null,
+    link,
     description: rest || null,
     poster: posterUrl(event.imageUrl),
     notes: [where && `Address: ${where}.`, event.noAdvancedTicketSales && "No advance tickets.", !link && "No event link was listed, so this links to The Black Linkup's calendar."].filter(
       (note): note is string => !!note,
     ),
+    status: null,
   };
 }
 
-// This is the site's own feed, not a published API, so check it before trusting it.
+// This is the site's own feed, not a published API, so check it before trusting it. A few
+// bad entries are skipped, but many mean the format changed.
 export function readFeed(feed: unknown, city: string, first: string, last: string): Listing[] {
   if (!Array.isArray(feed) || feed.length === 0) throw new Error("The feed isn't a list of events any more. The site may have changed.");
-  const broken = feed.filter((e) => typeof e?.title !== "string" || !e.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(e?.date) || typeof e?.city !== "string");
-  if (broken.length) throw new Error(`${broken.length} of ${feed.length} events have no title, date or city. The site may have changed.`);
+  const isBroken = (e: Partial<FeedEvent> | null) => typeof e?.title !== "string" || !e.title.trim() || !/^\d{4}-\d{2}-\d{2}$/.test(e.date ?? "") || typeof e.city !== "string";
+  const broken = feed.filter(isBroken);
+  if (broken.length > feed.length / 20) throw new Error(`${broken.length} of ${feed.length} events have no title, date or city. The site may have changed.`);
   const seen = new Set<string>();
   return (feed as FeedEvent[])
-    .filter((e) => e.city === city && e.date >= first && e.date <= last)
+    .filter((e) => !isBroken(e) && e.city === city && e.date >= first && e.date <= last)
     .map(toListing)
-    .filter((l) => !seen.has(key(l)) && seen.add(key(l)))
+    .filter((l) => !seen.has(l.key) && seen.add(l.key))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-const key = (e: { name: string; date: string }) => `${e.date} ${simplify(e.name) || e.name}`;
-
-const rich = (value: string) => ({ rich_text: [{ text: { content: value.slice(0, 2000) } }] });
-const select = (name: string) => ({ select: { name } });
-const files = (url: string) => ({ files: [{ type: "external", name: "poster", external: { url } }] });
-
-export function newPage(l: Listing) {
-  const properties: Record<string, unknown> = {
-    Name: { title: [{ text: { content: l.name } }] },
-    Date: { date: { start: l.date } },
-    Source: select(SOURCE),
-    Type: select(l.type),
-    "Source Link": { url: l.link },
-    Interest: select("-"),
-  };
-  if (l.start) properties["Start Time"] = rich(l.start);
-  if (l.end) properties["End Time"] = rich(l.end);
-  if (l.venue) properties["Venue"] = rich(l.venue);
-  if (l.neighborhood) properties["Neighborhood"] = select(l.neighborhood);
-  if (l.description) properties["Description"] = rich(l.description);
-  if (l.poster) properties["Poster or Image"] = files(l.poster);
-  return { properties, children: l.notes.length ? [{ type: "paragraph", paragraph: rich(l.notes.join(" ")) }] : [] };
-}
-
-export type Update = { id: string; label: string; properties: Record<string, unknown>; changes: string[] };
-export type Plan = { create: Listing[]; update: Update[]; unchanged: number; elsewhere: string[]; missing: string[] };
-
-// The feed's ids are spreadsheet row numbers that shift, so rows are matched by date and
-// name, then by date and link in case the event was renamed.
-export function planImport(listings: Listing[], pages: NotionPage[]): Plan {
-  const rows = pages.flatMap((page) => {
-    const { row, poster } = toEventRow(page);
-    return row ? [{ row, poster, page }] : [];
-  });
-  const mine = rows.filter((r) => r.row.source === SOURCE);
-  const others = rows.filter((r) => r.row.source !== SOURCE);
-  const used = new Set<string>();
-  const matches = new Map<Listing, (typeof rows)[number]>();
-  const claim = (l: Listing, found: typeof rows) => {
-    if (found.length !== 1) return;
-    matches.set(l, found[0]);
-    used.add(found[0].row.id);
-  };
-  for (const l of listings) claim(l, mine.filter((r) => !used.has(r.row.id) && key({ name: r.row.name, date: r.row.event_date }) === key(l)).slice(0, 1));
-  const sameLink = (l: Listing) => (r: (typeof rows)[number]) => l.link !== SITE && r.row.event_date === l.date && cleanLink(r.row.link) === l.link;
-  for (const l of listings) if (!matches.has(l)) claim(l, mine.filter((r) => !used.has(r.row.id) && sameLink(l)(r)));
-
-  const plan: Plan = { create: [], update: [], unchanged: 0, elsewhere: [], missing: [] };
-  for (const l of listings) {
-    const match = matches.get(l);
-    if (!match) {
-      const other = others.find((r) => sameLink(l)(r) || key({ name: r.row.name, date: r.row.event_date }) === key(l));
-      if (other) plan.elsewhere.push(`${l.name} (${l.date}), from ${other.row.source ?? "no source"}`);
-      else plan.create.push(l);
-      continue;
-    }
-    const { row, poster, page } = match;
-    const properties: Record<string, unknown> = {};
-    const changes: string[] = [];
-    const set = (property: string, value: unknown, from: string | null, to: string) => {
-      properties[property] = value;
-      changes.push(`${property}: ${from ?? "blank"} to ${to}`);
-    };
-    // Facts follow the feed when it has them.
-    if (row.name !== l.name) set("Name", { title: [{ text: { content: l.name } }] }, row.name, l.name);
-    if (l.start && parseTime(l.start) !== row.start_time) set("Start Time", rich(l.start), row.start_time, l.start);
-    if (l.end && parseTime(l.end) !== row.end_time) set("End Time", rich(l.end), row.end_time, l.end);
-    if (cleanLink(row.link) !== l.link && (l.link !== SITE || !row.link)) set("Source Link", { url: l.link }, row.link, l.link);
-    // An uploaded poster was chosen by hand, so it stays.
-    const uploaded = !!page.properties["Poster or Image"]?.files?.[0]?.file;
-    if (l.poster && !uploaded && new URL(l.poster).pathname !== poster?.source) set("Poster or Image", files(l.poster), poster ? "old poster" : null, "new poster");
-    // Everything else is only filled in when blank, so edits made in Notion stay.
-    if (!row.venue && l.venue) set("Venue", rich(l.venue), null, l.venue);
-    if (!row.neighborhood && l.neighborhood) set("Neighborhood", select(l.neighborhood), null, l.neighborhood);
-    if (!row.type) set("Type", select(l.type), null, l.type);
-    if (!row.description && l.description) set("Description", rich(l.description), null, l.description);
-    if (changes.length) plan.update.push({ id: page.id, label: `${l.name} (${l.date})`, properties, changes });
-    else plan.unchanged += 1;
-  }
-  plan.missing = mine.filter((r) => !used.has(r.row.id)).map((r) => `${r.row.name} (${r.row.event_date})`);
-  return plan;
+export async function readBlackLinkup(first: string, last: string): Promise<Listing[]> {
+  const response = await fetch(`${SITE}api/events`, { signal: AbortSignal.timeout(30000) });
+  if (!response.ok) throw new Error(`The Black Linkup returned ${response.status}`);
+  return readFeed(await response.json(), "NYC", first, last);
 }
